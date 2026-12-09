@@ -1,0 +1,446 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		1FC2971712D4CDC3D48C2424 /* ClientApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBB8F860285418E40E3BEBEE /* ClientApp.swift */; };
+		3DC396721FE9BE524F6A8072 /* RDKit in Frameworks */ = {isa = PBXBuildFile; productRef = 64D4D683EB2FAF2959FBFF16 /* RDKit */; };
+		4D783B5E78ED72D758197D79 /* HostApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA95F330426F6FFC63FEF72E /* HostApp.swift */; };
+		988DE64C8C88F34CE6D7FF56 /* RDKit in Frameworks */ = {isa = PBXBuildFile; productRef = 8F8E83AACB487B6881193B87 /* RDKit */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		185C77F2B56F36B86FC3595A /* RemoteDesktopHost.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = RemoteDesktopHost.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		269C11CD8BC5265B943BA641 /* RDKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = RDKit; path = Packages/RDKit; sourceTree = SOURCE_ROOT; };
+		4149FF0E6F288A26C6003885 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		4818DFF547DDE5705DE7BFA9 /* Host.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Host.entitlements; sourceTree = "<group>"; };
+		9149FC3AD27E59495D311898 /* RemoteDesktop.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = RemoteDesktop.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		9E95814D5A52A482807D8F7F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		CA95F330426F6FFC63FEF72E /* HostApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostApp.swift; sourceTree = "<group>"; };
+		EBB8F860285418E40E3BEBEE /* ClientApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClientApp.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		768A2D141C91396E53131D88 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				988DE64C8C88F34CE6D7FF56 /* RDKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D20F244B5E4F0E39DD077A44 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				3DC396721FE9BE524F6A8072 /* RDKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		3901BFF7660BFC24A6BA557C /* Client */ = {
+			isa = PBXGroup;
+			children = (
+				EBB8F860285418E40E3BEBEE /* ClientApp.swift */,
+				9E95814D5A52A482807D8F7F /* Info.plist */,
+			);
+			path = Client;
+			sourceTree = "<group>";
+		};
+		4BA42B99A559E5C5DE34E6D4 /* Host */ = {
+			isa = PBXGroup;
+			children = (
+				4818DFF547DDE5705DE7BFA9 /* Host.entitlements */,
+				CA95F330426F6FFC63FEF72E /* HostApp.swift */,
+				4149FF0E6F288A26C6003885 /* Info.plist */,
+			);
+			path = Host;
+			sourceTree = "<group>";
+		};
+		8D6A9535D28D0E9AFBBF8223 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				269C11CD8BC5265B943BA641 /* RDKit */,
+			);
+			path = Packages;
+			sourceTree = "<group>";
+		};
+		9033D521856890B48BFEA9C0 = {
+			isa = PBXGroup;
+			children = (
+				3901BFF7660BFC24A6BA557C /* Client */,
+				4BA42B99A559E5C5DE34E6D4 /* Host */,
+				8D6A9535D28D0E9AFBBF8223 /* Packages */,
+				AB81A311737E4BE33B7F4B0E /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		AB81A311737E4BE33B7F4B0E /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				9149FC3AD27E59495D311898 /* RemoteDesktop.app */,
+				185C77F2B56F36B86FC3595A /* RemoteDesktopHost.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		0DA17FF875FDF906C33570F0 /* RemoteDesktopHost */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 6C13779CB0E6B65B1BF1FDEF /* Build configuration list for PBXNativeTarget "RemoteDesktopHost" */;
+			buildPhases = (
+				7CB375A3B970442B7E509A4A /* Sources */,
+				D20F244B5E4F0E39DD077A44 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = RemoteDesktopHost;
+			packageProductDependencies = (
+				64D4D683EB2FAF2959FBFF16 /* RDKit */,
+			);
+			productName = RemoteDesktopHost;
+			productReference = 185C77F2B56F36B86FC3595A /* RemoteDesktopHost.app */;
+			productType = "com.apple.product-type.application";
+		};
+		8AEC9BE5EC8C2764CAFB2BF4 /* RemoteDesktop */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1AC79F7B4DED12A081F18C87 /* Build configuration list for PBXNativeTarget "RemoteDesktop" */;
+			buildPhases = (
+				11141B4DB99C6850204BD056 /* Sources */,
+				768A2D141C91396E53131D88 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = RemoteDesktop;
+			packageProductDependencies = (
+				8F8E83AACB487B6881193B87 /* RDKit */,
+			);
+			productName = RemoteDesktop;
+			productReference = 9149FC3AD27E59495D311898 /* RemoteDesktop.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		E969100C2D2E6ECD71259C38 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					0DA17FF875FDF906C33570F0 = {
+						DevelopmentTeam = C9S74D58NN;
+						ProvisioningStyle = Automatic;
+					};
+					8AEC9BE5EC8C2764CAFB2BF4 = {
+						DevelopmentTeam = C9S74D58NN;
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = BFF9CD552EE2929F8205C8E2 /* Build configuration list for PBXProject "RemoteDesktop" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 9033D521856890B48BFEA9C0;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				0737A7AAA092F32C21590813 /* XCLocalSwiftPackageReference "Packages/RDKit" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = AB81A311737E4BE33B7F4B0E /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				0DA17FF875FDF906C33570F0 /* RemoteDesktopHost */,
+				8AEC9BE5EC8C2764CAFB2BF4 /* RemoteDesktop */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		11141B4DB99C6850204BD056 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1FC2971712D4CDC3D48C2424 /* ClientApp.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7CB375A3B970442B7E509A4A /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				4D783B5E78ED72D758197D79 /* HostApp.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		5612998D384C9FB10864E689 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = C9S74D58NN;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		9096BCF529155CCE7E0CBC8A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Host/Host.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				INFOPLIST_FILE = Host/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.thinkoff.remotedesktop.host;
+				PRODUCT_NAME = RemoteDesktopHost;
+				SDKROOT = macosx;
+			};
+			name = Debug;
+		};
+		A7103CF960D097B4BD357E5C /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = C9S74D58NN;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		B9A810358CD8131811B425AA /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = Client/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.thinkoff.remotedesktop;
+				PRODUCT_NAME = RemoteDesktop;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		D39E05163D3E03D87DCFE582 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = Client/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.thinkoff.remotedesktop;
+				PRODUCT_NAME = RemoteDesktop;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		EA903F23A107289016A5F36B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Host/Host.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				INFOPLIST_FILE = Host/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.thinkoff.remotedesktop.host;
+				PRODUCT_NAME = RemoteDesktopHost;
+				SDKROOT = macosx;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		1AC79F7B4DED12A081F18C87 /* Build configuration list for PBXNativeTarget "RemoteDesktop" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B9A810358CD8131811B425AA /* Debug */,
+				D39E05163D3E03D87DCFE582 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		6C13779CB0E6B65B1BF1FDEF /* Build configuration list for PBXNativeTarget "RemoteDesktopHost" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				9096BCF529155CCE7E0CBC8A /* Debug */,
+				EA903F23A107289016A5F36B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		BFF9CD552EE2929F8205C8E2 /* Build configuration list for PBXProject "RemoteDesktop" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5612998D384C9FB10864E689 /* Debug */,
+				A7103CF960D097B4BD357E5C /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		0737A7AAA092F32C21590813 /* XCLocalSwiftPackageReference "Packages/RDKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/RDKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		64D4D683EB2FAF2959FBFF16 /* RDKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = RDKit;
+		};
+		8F8E83AACB487B6881193B87 /* RDKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = RDKit;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = E969100C2D2E6ECD71259C38 /* Project object */;
+}

@@ -1,0 +1,47 @@
+name: RemoteDesktop
+options:
+  bundleIdPrefix: com.thinkoff
+  deploymentTarget:
+    iOS: "17.0"
+    macOS: "14.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    DEVELOPMENT_TEAM: C9S74D58NN
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+packages:
+  RDKit:
+    path: Packages/RDKit
+targets:
+  RemoteDesktopHost:
+    type: application
+    platform: macOS
+    sources: [Host]
+    dependencies:
+      - package: RDKit
+        product: RDKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.thinkoff.remotedesktop.host
+        PRODUCT_NAME: RemoteDesktopHost
+        INFOPLIST_FILE: Host/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Host/Host.entitlements
+        CODE_SIGN_IDENTITY: "Apple Development"
+        ENABLE_HARDENED_RUNTIME: YES
+        COMBINE_HIDPI_IMAGES: YES
+  RemoteDesktop:
+    type: application
+    platform: iOS
+    sources: [Client]
+    dependencies:
+      - package: RDKit
+        product: RDKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.thinkoff.remotedesktop
+        PRODUCT_NAME: RemoteDesktop
+        INFOPLIST_FILE: Client/Info.plist
+        TARGETED_DEVICE_FAMILY: "1,2"
