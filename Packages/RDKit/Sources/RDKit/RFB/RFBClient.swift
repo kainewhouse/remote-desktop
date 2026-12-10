@@ -31,6 +31,10 @@ public final class RFBClient: @unchecked Sendable {
     private var loopTask: Task<Void, Never>?
     public private(set) var bytesReceived = 0
     public private(set) var updatesReceived = 0
+    /// Rectangles received per encoding number (diagnostics).
+    public private(set) var rectsByEncoding: [Int32: Int] = [:]
+    /// Seconds spent inflating/decoding ZRLE rectangles (excludes waiting for the network).
+    public private(set) var decodeSeconds: Double = 0
 
     public init(connection: NWConnection) {
         self.connection = connection
@@ -181,6 +185,17 @@ public final class RFBClient: @unchecked Sendable {
         send(d)
     }
 
+    /// Apple extension (RFB 003.889, client message 0x08): ask the server to scale the framebuffer.
+    /// Reverse-engineered and experimental; scale < 1 downsamples on the Mac.
+    public func sendAppleScaleFactor(_ scale: Double) {
+        var d = Data([8, 0])
+        d.appendBE(scale.bitPattern)
+        send(d)
+    }
+
+    /// Largest right/bottom edge of any rectangle seen (diagnostics: tells if scaling took effect).
+    public private(set) var maxRectExtent = (x: 0, y: 0)
+
     public func sendClipboard(_ text: String) {
         let latin1 = text.data(using: .isoLatin1, allowLossyConversion: true) ?? Data()
         var d = Data([6, 0, 0, 0])
@@ -229,6 +244,8 @@ public final class RFBClient: @unchecked Sendable {
             let x = Int(try await reader.u16()), y = Int(try await reader.u16())
             let w = Int(try await reader.u16()), h = Int(try await reader.u16())
             let enc = Int32(bitPattern: try await reader.u32())
+            rectsByEncoding[enc, default: 0] += 1
+            if enc >= 0 { maxRectExtent = (max(maxRectExtent.x, x + w), max(maxRectExtent.y, y + h)) }
             switch enc {
             case 0: try await decodeRaw(x: x, y: y, w: w, h: h)
             case 1:
@@ -304,6 +321,8 @@ public final class RFBClient: @unchecked Sendable {
     private func decodeZRLE(x: Int, y: Int, w: Int, h: Int) async throws {
         let len = Int(try await reader.u32())
         let compressed = try await reader.bytes(len)
+        let t0 = CFAbsoluteTimeGetCurrent()
+        defer { decodeSeconds += CFAbsoluteTimeGetCurrent() - t0 }
         let data = try zlib.inflate(compressed)
         try ZRLEDecoder.decode(data, x: x, y: y, w: w, h: h, into: framebuffer)
     }

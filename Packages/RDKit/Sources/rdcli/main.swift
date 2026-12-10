@@ -137,9 +137,41 @@ case "vnc":
         do {
             let info = try await client.connect(username: user, password: pass)
             print("logged in: \(info.name) \(info.width)x\(info.height) server=\(info.version) in \(String(format: "%.2f", Date().timeIntervalSince(start)))s")
-            try await Task.sleep(nanoseconds: 4_000_000_000)
-            let el = Date().timeIntervalSince(start)
-            print(String(format: "updates=%d (%.1f/s) received=%.1f MB", client.updatesReceived, Double(client.updatesReceived) / el, Double(client.bytesReceived) / 1e6))
+            // First full frame.
+            let t1 = Date()
+            while client.updatesReceived == 0 { try await Task.sleep(nanoseconds: 2_000_000) }
+            print(String(format: "first full frame: %.0f ms, %.1f MB, decode %.0f ms",
+                         Date().timeIntervalSince(t1) * 1000, Double(client.bytesReceived) / 1e6, client.decodeSeconds * 1000))
+            // Full-frame round trips (server encode + network + decode).
+            var times: [Double] = []
+            for _ in 0..<5 {
+                let n = client.updatesReceived, b = client.bytesReceived, t = Date()
+                client.requestUpdate(incremental: false)
+                while client.updatesReceived == n { try await Task.sleep(nanoseconds: 1_000_000) }
+                times.append(Date().timeIntervalSince(t) * 1000)
+                print(String(format: "  full refresh: %.0f ms, %.2f MB", times.last!, Double(client.bytesReceived - b) / 1e6))
+            }
+            // Idle incremental rate for 3 s (move the mouse or scroll on the Mac to see change rates).
+            let n0 = client.updatesReceived, b0 = client.bytesReceived, d0 = client.decodeSeconds, t2 = Date()
+            try await Task.sleep(nanoseconds: 3_000_000_000)
+            let el = Date().timeIntervalSince(t2)
+            print(String(format: "incremental: %.1f updates/s, %.2f MB/s, decode %.0f%% of time",
+                         Double(client.updatesReceived - n0) / el, Double(client.bytesReceived - b0) / 1e6 / el,
+                         (client.decodeSeconds - d0) / el * 100))
+            // Experimental: Apple ScaleFactor 0.5, then a full refresh.
+            print("trying Apple scale 0.5…")
+            client.sendAppleScaleFactor(0.5)
+            try await Task.sleep(nanoseconds: 500_000_000)
+            do {
+                let n = client.updatesReceived, b = client.bytesReceived, t = Date()
+                client.requestUpdate(incremental: false)
+                while client.updatesReceived == n { try await Task.sleep(nanoseconds: 1_000_000) }
+                try await Task.sleep(nanoseconds: 300_000_000)
+                print(String(format: "  after scale: fb %dx%d, %.0f ms, %.2f MB", client.framebuffer.width, client.framebuffer.height,
+                             Date().timeIntervalSince(t) * 1000, Double(client.bytesReceived - b) / 1e6))
+            }
+            print("max rect extent: \(client.maxRectExtent.x)x\(client.maxRectExtent.y)")
+            print("encodings used: \(client.rectsByEncoding.sorted { $0.key < $1.key }.map { "\($0.key)×\($0.value)" }.joined(separator: " "))")
             if let img = client.framebuffer.makeImage(), let dest = CGImageDestinationCreateWithURL(URL(fileURLWithPath: "/tmp/rdcli-vnc.png") as CFURL, "public.png" as CFString, 1, nil) {
                 CGImageDestinationAddImage(dest, img, nil); CGImageDestinationFinalize(dest)
                 print("saved /tmp/rdcli-vnc.png")
