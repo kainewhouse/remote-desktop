@@ -5,6 +5,8 @@ import RDKit
 /// Pair with a discovered host, or with a manually entered address (e.g. Tailscale).
 struct PairSheet: View {
     let target: PairTarget
+    /// Shown inside another sheet's NavigationStack (the "+" sheet).
+    var embedded = false
     let onPaired: (SavedHost) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -30,72 +32,78 @@ struct PairSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                if isManual {
-                    Section {
-                        TextField("Name (optional)", text: $name)
-                            .focused($focus, equals: .name)
-                        TextField("IP address or MagicDNS name", text: $address)
-                            .keyboardType(.URL)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .focused($focus, equals: .address)
-                        TextField("Port", text: $port)
-                            .keyboardType(.numberPad)
-                            .focused($focus, equals: .port)
-                    } header: {
-                        Text("Mac")
-                    } footer: {
-                        Text("Use the Mac's Tailscale IP (100.x.y.z) or MagicDNS name to connect from anywhere.")
-                    }
-                }
+        if embedded {
+            content
+        } else {
+            NavigationStack { content }
+                .presentationDetents(isManual ? [.large] : [.medium, .large])
+        }
+    }
 
+    private var content: some View {
+        Form {
+            if isManual {
                 Section {
-                    VStack(spacing: 14) {
-                        codeField
-                        statusView
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
+                    TextField("Name (optional)", text: $name)
+                        .focused($focus, equals: .name)
+                    TextField("IP address or MagicDNS name", text: $address)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .focused($focus, equals: .address)
+                    TextField("Port", text: $port)
+                        .keyboardType(.numberPad)
+                        .focused($focus, equals: .port)
                 } header: {
-                    Text("Pairing code")
+                    Text("Mac")
                 } footer: {
-                    Text("On the Mac, open the host’s menu-bar app and start pairing to show a 6-digit code.")
+                    Text("Fast mode needs the Desktop host app on the Mac. Use the Mac's Tailscale IP (100.x.y.z) or MagicDNS name to connect from anywhere.")
                 }
             }
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        pairing.cancel()
-                        dismiss()
-                    }
+
+            Section {
+                VStack(spacing: 14) {
+                    codeField
+                    statusView
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Pair") { submit() }
-                        .disabled(!canSubmit)
-                }
-            }
-            .onAppear {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                    focus = isManual ? .address : .code
-                }
-            }
-            .onChange(of: pairing.state) { _, state in
-                switch state {
-                case .paired(let host):
-                    onPaired(host)
-                case .failed:
-                    code = ""
-                    focus = .code
-                default:
-                    break
-                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+            } header: {
+                Text("Pairing code")
+            } footer: {
+                Text("On the Mac, open the host’s menu-bar app and start pairing to show a 6-digit code.")
             }
         }
-        .presentationDetents(isManual ? [.large] : [.medium, .large])
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Cancel") {
+                    pairing.cancel()
+                    dismiss()
+                }
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Pair") { submit() }
+                    .disabled(!canSubmit)
+            }
+        }
+        .onAppear {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                focus = isManual ? .address : .code
+            }
+        }
+        .onChange(of: pairing.state) { _, state in
+            switch state {
+            case .paired(let host):
+                onPaired(host)
+            case .failed:
+                code = ""
+                focus = .code
+            default:
+                break
+            }
+        }
     }
 
     private var codeField: some View {

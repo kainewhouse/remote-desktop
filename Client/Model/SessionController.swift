@@ -1,24 +1,13 @@
 import Foundation
 import Network
+import CoreGraphics
 import RDKit
 
 /// One live session with a saved host: connect (racing endpoints), handshake, stream, ping, reconnect.
 /// Public API and callbacks are main-thread only, except `onVideo`, which is called on the connection queue.
-final class SessionController {
-    enum State: Equatable {
-        case connecting
-        case streaming
-        case reconnecting(attempt: Int)
-        case failed(String)
-    }
-
-    struct Stats {
-        var fps: Double = 0
-        var mbps: Double = 0
-        var rttMs: Double?
-        var resolution: String = "–"
-        var path: String = "–"
-    }
+final class SessionController: RemoteSession {
+    typealias State = SessionState
+    typealias Stats = SessionStats
 
     private(set) var host: SavedHost
     private(set) var state: State = .connecting { didSet { if state != oldValue { onStateChange?(state) } } }
@@ -289,4 +278,26 @@ final class SessionController {
         stats.path = state == .streaming ? pathKind : "–"
         onStats?(stats)
     }
+}
+
+// MARK: - RemoteSession
+
+extension SessionController {
+    var contentSize: CGSize? {
+        guard let s = streamInfo else { return nil }
+        if s.encodedWidth > 0, s.encodedHeight > 0 { return CGSize(width: s.encodedWidth, height: s.encodedHeight) }
+        return CGSize(width: s.display.pointWidth, height: s.display.pointHeight)
+    }
+
+    var pointerSpaceSize: CGSize {
+        if let d = streamInfo?.display, d.pointWidth > 0, d.pointHeight > 0 {
+            return CGSize(width: d.pointWidth, height: d.pointHeight)
+        }
+        return CGSize(width: 1440, height: 900)
+    }
+
+    var supportsDisplayPicker: Bool { true }
+    var supportsQuality: Bool { true }
+    var displays: [DisplayInfo] { hostInfo?.displays ?? [] }
+    var currentDisplayID: UInt32? { streamInfo?.display.id }
 }

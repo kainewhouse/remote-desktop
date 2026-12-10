@@ -12,7 +12,7 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section("Stream") {
-                    Picker("Quality", selection: $quality) {
+                    Picker("Fast mode quality", selection: $quality) {
                         ForEach(QualityPreset.allCases) { q in
                             VStack(alignment: .leading) {
                                 Text(q.title)

@@ -7,8 +7,10 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		04FBB77C7295D9EBFDFA2192 /* SignInSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2887DB45CF449AFD9FC18107 /* SignInSheet.swift */; };
 		11C12BCDBD592758C9157279 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E61E8B76197A620EF2E3D68 /* AppModel.swift */; };
 		1B63EE0C4AF9D945204FE1CA /* ClientSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5845A113D1DF2E6F70245F4 /* ClientSession.swift */; };
+		1E649C354942707363F9338F /* VNCSessionController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FBD29BB2B28A4AE74D48952 /* VNCSessionController.swift */; };
 		2657DC8E438547DEFB8BBDDA /* Displays.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80D88CDC073A54A384C8B781 /* Displays.swift */; };
 		2B4DA2C04ADEDF99C1B740F1 /* KeyBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 235F3AA262E9A15F7DB40238 /* KeyBar.swift */; };
 		2E93C814EA7FF9A765A8969C /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA87BEC819DA9A378C66E551 /* SettingsView.swift */; };
@@ -32,12 +34,14 @@
 		A712313264C4A54B4E4A4548 /* HostListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C825FD873F301CA1C78FB6D /* HostListView.swift */; };
 		B00CFDD07504D44C4B2EC625 /* KeyMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = D245E435EE43790BEA7FEB94 /* KeyMap.swift */; };
 		D02982B934C4A949AE7C3A61 /* KeyboardInputView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 053174CEE54FE808DC3A4E14 /* KeyboardInputView.swift */; };
+		D863B8ACDF784B567F6038F6 /* FramebufferView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B62011FD8410531ADE93B884 /* FramebufferView.swift */; };
 		D91CAF7F2ADE5717BA8913E5 /* VideoEncoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01F66CE15B73FF98E7F49EDB /* VideoEncoder.swift */; };
 		DCD5EC8D8306DA1F0A8F5EF1 /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2778A13D9A6EA3AC44D4C949 /* Keychain.swift */; };
 		DCDA7F289ACE14ED07A3A839 /* KeepAwake.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F97322C24F1E2A8D5794F2F /* KeepAwake.swift */; };
 		E3F61AF956A571BCD0943D77 /* ClientApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 653A53E6AC40E5CC9E2C4154 /* ClientApp.swift */; };
 		F02CE6D1A9EACF56517D64C7 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = DAF74362F157A8DC643A47DD /* Assets.xcassets */; };
 		F71A388BB72C15315DCC9CCD /* SessionController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13CF23358A81EB807816127B /* SessionController.swift */; };
+		FAB6D70C2749DD891295EC12 /* RemoteSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = C047140A362AEAFB69EAD41B /* RemoteSession.swift */; };
 		FDEE121B579B8E6431B0FB53 /* PairingManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 319B2914B235F2A7CB5B5C46 /* PairingManager.swift */; };
 /* End PBXBuildFile section */
 
@@ -51,12 +55,14 @@
 		235F3AA262E9A15F7DB40238 /* KeyBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyBar.swift; sourceTree = "<group>"; };
 		269C11CD8BC5265B943BA641 /* RDKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = RDKit; path = Packages/RDKit; sourceTree = SOURCE_ROOT; };
 		2778A13D9A6EA3AC44D4C949 /* Keychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Keychain.swift; sourceTree = "<group>"; };
+		2887DB45CF449AFD9FC18107 /* SignInSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignInSheet.swift; sourceTree = "<group>"; };
 		319B2914B235F2A7CB5B5C46 /* PairingManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingManager.swift; sourceTree = "<group>"; };
 		3C825FD873F301CA1C78FB6D /* HostListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostListView.swift; sourceTree = "<group>"; };
 		40AEAB72B8D2780E26A36CE9 /* VideoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoView.swift; sourceTree = "<group>"; };
 		4149FF0E6F288A26C6003885 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		441E40CC3FDAF3BB5F682EF7 /* IdentityStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IdentityStore.swift; sourceTree = "<group>"; };
 		4818DFF547DDE5705DE7BFA9 /* Host.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Host.entitlements; sourceTree = "<group>"; };
+		4FBD29BB2B28A4AE74D48952 /* VNCSessionController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VNCSessionController.swift; sourceTree = "<group>"; };
 		653A53E6AC40E5CC9E2C4154 /* ClientApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClientApp.swift; sourceTree = "<group>"; };
 		73A2E0C1B830FC89C1FC4471 /* PairingController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingController.swift; sourceTree = "<group>"; };
 		80D88CDC073A54A384C8B781 /* Displays.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Displays.swift; sourceTree = "<group>"; };
@@ -67,6 +73,8 @@
 		A673779ECBF65EE1AF26F650 /* SessionPresenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionPresenter.swift; sourceTree = "<group>"; };
 		AA87BEC819DA9A378C66E551 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		AFF221BA7F61089B21B6608A /* HostServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostServer.swift; sourceTree = "<group>"; };
+		B62011FD8410531ADE93B884 /* FramebufferView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FramebufferView.swift; sourceTree = "<group>"; };
+		C047140A362AEAFB69EAD41B /* RemoteSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteSession.swift; sourceTree = "<group>"; };
 		C5845A113D1DF2E6F70245F4 /* ClientSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClientSession.swift; sourceTree = "<group>"; };
 		CA95F330426F6FFC63FEF72E /* HostApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostApp.swift; sourceTree = "<group>"; };
 		CFCE706809F15033C4C498E9 /* GestureController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GestureController.swift; sourceTree = "<group>"; };
@@ -139,6 +147,7 @@
 				3C825FD873F301CA1C78FB6D /* HostListView.swift */,
 				DF27C71DD623B86877A30BA1 /* PairSheet.swift */,
 				AA87BEC819DA9A378C66E551 /* SettingsView.swift */,
+				2887DB45CF449AFD9FC18107 /* SignInSheet.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -171,8 +180,10 @@
 				2020744086DB1E4556932C72 /* HostStore.swift */,
 				2778A13D9A6EA3AC44D4C949 /* Keychain.swift */,
 				73A2E0C1B830FC89C1FC4471 /* PairingController.swift */,
+				C047140A362AEAFB69EAD41B /* RemoteSession.swift */,
 				13CF23358A81EB807816127B /* SessionController.swift */,
 				D736ED8D59008F1A4F3BB617 /* Settings.swift */,
+				4FBD29BB2B28A4AE74D48952 /* VNCSessionController.swift */,
 			);
 			path = Model;
 			sourceTree = "<group>";
@@ -198,6 +209,7 @@
 		9C33FA90A4A52F93B92F8439 /* Viewer */ = {
 			isa = PBXGroup;
 			children = (
+				B62011FD8410531ADE93B884 /* FramebufferView.swift */,
 				CFCE706809F15033C4C498E9 /* GestureController.swift */,
 				40AEAB72B8D2780E26A36CE9 /* VideoView.swift */,
 				DB4BAA95902D4516B71286B4 /* ViewerViewController.swift */,
@@ -315,6 +327,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				E3F61AF956A571BCD0943D77 /* ClientApp.swift in Sources */,
+				D863B8ACDF784B567F6038F6 /* FramebufferView.swift in Sources */,
 				9CD4F2A32BF1EA2C70A96812 /* GestureController.swift in Sources */,
 				A712313264C4A54B4E4A4548 /* HostListView.swift in Sources */,
 				7E9A4D618F2EE6DB3F879277 /* HostStore.swift in Sources */,
@@ -324,10 +337,13 @@
 				DCD5EC8D8306DA1F0A8F5EF1 /* Keychain.swift in Sources */,
 				3B2906EEC555815093192DA7 /* PairSheet.swift in Sources */,
 				3EF568F230F82FED8169EC18 /* PairingController.swift in Sources */,
+				FAB6D70C2749DD891295EC12 /* RemoteSession.swift in Sources */,
 				F71A388BB72C15315DCC9CCD /* SessionController.swift in Sources */,
 				53A9FFE979ABBE6ED386D963 /* SessionPresenter.swift in Sources */,
 				33B873878D645E3561FA52E9 /* Settings.swift in Sources */,
 				2E93C814EA7FF9A765A8969C /* SettingsView.swift in Sources */,
+				04FBB77C7295D9EBFDFA2192 /* SignInSheet.swift in Sources */,
+				1E649C354942707363F9338F /* VNCSessionController.swift in Sources */,
 				766DDD290653B028FFDB3136 /* VideoView.swift in Sources */,
 				4B334DBB152AA830AAC009FE /* ViewerViewController.swift in Sources */,
 			);

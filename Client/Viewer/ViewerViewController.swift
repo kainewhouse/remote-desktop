@@ -11,15 +11,24 @@ private final class SurfaceView: UIView {
     }
 }
 
-/// Full-screen session viewer: video, zoom/pan, gestures, keyboard, toolbar, stats.
+/// Full-screen session viewer: picture, zoom/pan, gestures, keyboard, toolbar, stats.
+/// Works with either session type: fast mode (H.264 → VideoView) or Screen Sharing (VNC → FramebufferView).
 final class ViewerViewController: UIViewController {
-    private let session: SessionController
+    private let session: RemoteSession
+    /// Typed handles for protocol-specific wiring (exactly one is set).
+    private let fastSession: SessionController?
+    private let vncSession: VNCSessionController?
     private let gestures = GestureController()
     let modifierState = ModifierState()
     var onClose: (() -> Void)?
+    /// Called after the viewer dismissed itself because the Mac needs (new) credentials.
+    var onNeedsLogin: ((SavedHost, String?) -> Void)?
 
     private let surface = SurfaceView()
-    private let videoView = VideoView()
+    /// The picture view (VideoView or FramebufferView). Positioned with bounds/center so `transform` drives zoom/pan.
+    private let contentView: UIView
+    private let videoView: VideoView?
+    private let framebufferView: FramebufferView?
     private let keyBar = KeyBar()
     private lazy var keyboardInput = KeyboardInputView(accessory: keyBar)
 
@@ -38,6 +47,7 @@ final class ViewerViewController: UIViewController {
     private var modeButton: UIButton!
     private var displayButton: UIButton!
     private var qualityButton: UIButton!
+    private var pasteButton: UIButton!
     private var statsButton: UIButton!
     private var toolbarHideWork: DispatchWorkItem?
     private var bannerHideWork: DispatchWorkItem?
@@ -46,6 +56,7 @@ final class ViewerViewController: UIViewController {
     private var quality: QualityPreset = AppSettings.quality
     private var showStats = AppSettings.showStats
     private var started = false
+    private var closingForLogin = false
     private var keyboardHeight: CGFloat = 0
 
     // Zoom state (local view only).
@@ -56,8 +67,27 @@ final class ViewerViewController: UIViewController {
     // Approximate local cursor estimate, normalized.
     private var cursor = CGPoint(x: 0.5, y: 0.5)
 
-    init(host: SavedHost) {
-        session = SessionController(host: host, quality: AppSettings.quality)
+    init(host: SavedHost, password: String? = nil) {
+        switch host.kind {
+        case .screenSharing:
+            let vnc = VNCSessionController(host: host, password: password)
+            let fb = FramebufferView()
+            session = vnc
+            vncSession = vnc
+            fastSession = nil
+            framebufferView = fb
+            videoView = nil
+            contentView = fb
+        case .fastMode:
+            let fast = SessionController(host: host, quality: AppSettings.quality)
+            let video = VideoView()
+            session = fast
+            fastSession = fast
+            vncSession = nil
+            videoView = video
+            framebufferView = nil
+            contentView = video
+        }
         super.init(nibName: nil, bundle: nil)
         modalPresentationStyle = .fullScreen
         modalTransitionStyle = .crossDissolve
@@ -86,7 +116,7 @@ final class ViewerViewController: UIViewController {
         surface.clipsToBounds = true
         surface.onTouchesBegan = { [weak self] in self?.gestures.touchesBegan() }
         view.addSubview(surface)
-        surface.addSubview(videoView)
+        surface.addSubview(contentView)
         view.addSubview(keyboardInput)
 
         gestures.target = self
@@ -138,10 +168,10 @@ final class ViewerViewController: UIViewController {
         var frame = view.bounds
         frame.size.height = max(100, frame.height - keyboardHeight)
         surface.frame = frame
-        // videoView is positioned with bounds/center so that `transform` drives zoom/pan.
-        videoView.transform = .identity
-        videoView.bounds = CGRect(origin: .zero, size: frame.size)
-        videoView.center = CGPoint(x: frame.width / 2, y: frame.height / 2)
+        // contentView is positioned with bounds/center so that `transform` drives zoom/pan.
+        contentView.transform = .identity
+        contentView.bounds = CGRect(origin: .zero, size: frame.size)
+        contentView.center = CGPoint(x: frame.width / 2, y: frame.height / 2)
         applyZoom(animated: false)
     }
 
@@ -150,7 +180,7 @@ final class ViewerViewController: UIViewController {
     }
 
     @objc private func appWillEnterForeground() {
-        videoView.reset()
+        videoView?.reset()
         session.resume()
     }
 
@@ -161,47 +191,74 @@ final class ViewerViewController: UIViewController {
         dismiss(animated: true) { [onClose] in onClose?() }
     }
 
+    /// Credentials missing or rejected: leave, then let the host list ask again (no automatic retry).
+    private func closeForLogin(_ message: String?) {
+        guard !closingForLogin else { return }
+        closingForLogin = true
+        keyboardInput.resignFirstResponder()
+        session.stop()
+        UIApplication.shared.isIdleTimerDisabled = false
+        let host = session.host
+        dismiss(animated: true) { [onClose, onNeedsLogin] in
+            onClose?()
+            onNeedsLogin?(host, message)
+        }
+    }
+
     // MARK: Session wiring
 
     private func wireSession() {
-        let video = videoView
-        session.onVideo = { frame in video.enqueue(frame) }
-        videoView.onNeedKeyframe = { [weak session] in
-            DispatchQueue.main.async { session?.requestKeyframe() }
-        }
-        session.onNewConnection = { [weak self] in self?.videoView.reset() }
         session.onStateChange = { [weak self] st in self?.updateStatus(st) }
         session.onBanner = { [weak self] msg in self?.showBanner(msg) }
         session.onStats = { [weak self] stats in self?.updateStats(stats) }
-        session.onHostInfo = { [weak self] _ in self?.rebuildMenus() }
-        session.onStreamStarted = { [weak self] _ in
-            guard let self else { return }
-            self.rebuildMenus()
-            self.applyZoom(animated: false)
+
+        if let fast = fastSession, let video = videoView {
+            fast.onVideo = { frame in video.enqueue(frame) }
+            video.onNeedKeyframe = { [weak fast] in
+                DispatchQueue.main.async { fast?.requestKeyframe() }
+            }
+            fast.onNewConnection = { [weak video] in video?.reset() }
+            fast.onHostInfo = { [weak self] _ in self?.rebuildMenus() }
+            fast.onStreamStarted = { [weak self] _ in
+                guard let self else { return }
+                self.rebuildMenus()
+                self.applyZoom(animated: false)
+            }
         }
+
+        if let vnc = vncSession, let fb = framebufferView {
+            vnc.onFrameUpdate = { [weak fb] in fb?.markDirty() }
+            vnc.onFramebuffer = { [weak fb] framebuffer in fb?.framebuffer = framebuffer }
+            vnc.onCursor = { [weak fb] cursor in fb?.setCursor(cursor) }
+            vnc.onGeometryChange = { [weak self, weak vnc, weak fb] in
+                guard let self else { return }
+                if let size = vnc?.contentSize { fb?.setPixelSize(size) }
+                self.applyZoom(animated: false)
+                self.syncRemoteCursor()
+            }
+        }
+    }
+
+    /// Screen Sharing: move the drawn cursor to where the Mac pointer now is.
+    private func syncRemoteCursor() {
+        guard let vnc = vncSession, let fb = framebufferView else { return }
+        fb.setCursorPosition(vnc.cursorPixel)
+        if let n = vnc.cursorNormalized { cursor = n }
     }
 
     // MARK: Video geometry
 
     private var videoAspectSize: CGSize {
-        if let s = session.streamInfo {
-            if s.encodedWidth > 0, s.encodedHeight > 0 { return CGSize(width: s.encodedWidth, height: s.encodedHeight) }
-            return CGSize(width: s.display.pointWidth, height: s.display.pointHeight)
-        }
-        return CGSize(width: 16, height: 10)
+        session.contentSize ?? CGSize(width: 16, height: 10)
     }
 
-    /// Aspect-fit content rect in videoView's (untransformed) bounds.
+    /// Aspect-fit content rect in contentView's (untransformed) bounds.
     private var contentRect: CGRect {
-        AVMakeRect(aspectRatio: videoAspectSize, insideRect: videoView.bounds)
+        AVMakeRect(aspectRatio: videoAspectSize, insideRect: contentView.bounds)
     }
 
-    private var displayPointSize: CGSize {
-        if let d = session.streamInfo?.display, d.pointWidth > 0, d.pointHeight > 0 {
-            return CGSize(width: d.pointWidth, height: d.pointHeight)
-        }
-        return CGSize(width: 1440, height: 900)
-    }
+    /// Remote screen size in pointer units (display points for fast mode, framebuffer pixels for VNC).
+    private var displayPointSize: CGSize { session.pointerSpaceSize }
 
     private func clampOffset() {
         let cr = contentRect
@@ -215,12 +272,13 @@ final class ViewerViewController: UIViewController {
     private func applyZoom(animated: Bool) {
         clampOffset()
         let t = CGAffineTransform(translationX: zoomOffset.x, y: zoomOffset.y).scaledBy(x: zoomScale, y: zoomScale)
+        framebufferView?.zoomScale = zoomScale
         if animated {
             UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
-                self.videoView.transform = t
+                self.contentView.transform = t
             }
         } else {
-            videoView.transform = t
+            contentView.transform = t
         }
     }
 
@@ -229,7 +287,7 @@ final class ViewerViewController: UIViewController {
         guard zoomScale > 1.01, inputMode == .trackpad else { return }
         let cr = contentRect
         let local = CGPoint(x: cr.minX + cursor.x * cr.width, y: cr.minY + cursor.y * cr.height)
-        let p = videoView.convert(local, to: surface)
+        let p = contentView.convert(local, to: surface)
         let visible = surface.bounds.insetBy(dx: min(60, surface.bounds.width / 4), dy: min(60, surface.bounds.height / 4))
         var dx: CGFloat = 0, dy: CGFloat = 0
         if p.x < visible.minX { dx = visible.minX - p.x } else if p.x > visible.maxX { dx = visible.maxX - p.x }
@@ -286,12 +344,19 @@ final class ViewerViewController: UIViewController {
         ])
     }
 
-    private func updateStatus(_ state: SessionController.State) {
+    private func updateStatus(_ state: SessionState) {
         let name = session.host.name
         switch state {
+        case .needsLogin(let msg):
+            statusOverlay.isHidden = false
+            statusSpinner.stopAnimating()
+            statusLabel.text = msg ?? "Sign in to \(name)"
+            retryButton.isHidden = true
+            closeForLogin(msg)
         case .streaming:
             statusOverlay.isHidden = true
             statusSpinner.stopAnimating()
+            syncRemoteCursor()
         case .connecting:
             statusOverlay.isHidden = false
             statusSpinner.startAnimating()
@@ -331,10 +396,15 @@ final class ViewerViewController: UIViewController {
         ])
     }
 
-    private func updateStats(_ s: SessionController.Stats) {
+    private func updateStats(_ s: SessionStats) {
         guard showStats else { return }
-        let rtt = s.rttMs.map { String(format: "%.0f ms", $0) } ?? "–"
-        statsLabel.text = String(format: "%.0f fps  %.1f Mbps\n", s.fps, s.mbps) + "RTT \(rtt)\n\(s.resolution)\n\(s.path)"
+        var text = String(format: "%.0f %@  %.1f Mbps\n", s.fps, s.rateUnit, s.mbps)
+        if fastSession != nil {
+            text += "RTT \(s.rttMs.map { String(format: "%.0f ms", $0) } ?? "–")\n"
+        } else {
+            text += "Screen Sharing\n"
+        }
+        statsLabel.text = text + "\(s.resolution)\n\(s.path)"
     }
 
     private func setupBanner() {
@@ -393,10 +463,15 @@ final class ViewerViewController: UIViewController {
         displayButton.showsMenuAsPrimaryAction = true
         qualityButton = toolbarButton("dial.medium", action: nil)
         qualityButton.showsMenuAsPrimaryAction = true
+        pasteButton = toolbarButton("doc.on.clipboard", action: UIAction { [weak self] _ in self?.pasteToMac() })
+        pasteButton.accessibilityLabel = "Paste to Mac"
         statsButton = toolbarButton("chart.bar.xaxis", action: UIAction { [weak self] _ in self?.toggleStats() })
         let disconnect = toolbarButton("xmark.circle.fill", tint: .systemRed, action: UIAction { [weak self] _ in self?.close() })
 
-        for b in [keyboardButton!, modeButton!, displayButton!, qualityButton!, statsButton!, disconnect] {
+        displayButton.isHidden = !session.supportsDisplayPicker
+        qualityButton.isHidden = !session.supportsQuality
+        pasteButton.isHidden = !session.supportsClipboard
+        for b in [keyboardButton!, modeButton!, displayButton!, qualityButton!, pasteButton!, statsButton!, disconnect] where !b.isHidden {
             toolbarStack.addArrangedSubview(b)
         }
         toolbarStack.axis = .horizontal
@@ -430,19 +505,20 @@ final class ViewerViewController: UIViewController {
     }
 
     private func rebuildMenus() {
+        guard session.supportsDisplayPicker || session.supportsQuality else { return }
         displayButton.menu = UIMenu(title: "Display", children: [UIDeferredMenuElement.uncached { [weak self] done in
             guard let self else { return done([]) }
             self.showToolbar(hideAfter: 8)
-            let displays = self.session.hostInfo?.displays ?? []
+            let displays = self.session.displays
             if displays.isEmpty {
                 return done([UIAction(title: "No displays yet", attributes: .disabled) { _ in }])
             }
-            let current = self.session.streamInfo?.display.id
+            let current = self.session.currentDisplayID
             done(displays.map { d in
                 UIAction(title: d.name, subtitle: "\(d.pointWidth)×\(d.pointHeight)\(d.isMain ? " · main" : "")",
                          state: d.id == current ? .on : .off) { [weak self] _ in
                     self?.session.selectDisplay(d.id)
-                    self?.videoView.reset()
+                    self?.videoView?.reset()
                 }
             })
         }])
@@ -499,6 +575,23 @@ final class ViewerViewController: UIViewController {
         if showStats { updateStats(session.stats) }
         updateToolbarState()
         showToolbar()
+    }
+
+    /// Puts the iPhone clipboard on the Mac's clipboard, then presses ⌘V.
+    private func pasteToMac() {
+        showToolbar()
+        guard session.state == .streaming else { return }
+        guard let text = UIPasteboard.general.string, !text.isEmpty else {
+            showBannerInfo("Clipboard is empty")
+            return
+        }
+        session.sendClipboard(text)
+        // Give the Mac a moment to take the new clipboard before pasting.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            guard let self, self.session.state == .streaming else { return }
+            self.send(.keyTap(code: MacKey.v, modifiers: .command))
+        }
+        showBannerInfo("Pasted to Mac")
     }
 
     private func showBannerInfo(_ text: String) {
@@ -569,10 +662,13 @@ extension ViewerViewController: GestureTarget {
 
     func consumeStickyModifiers() { modifierState.consume() }
 
-    func send(_ event: InputEvent) { session.send(event) }
+    func send(_ event: InputEvent) {
+        session.send(event)
+        if vncSession != nil { syncRemoteCursor() }
+    }
 
     func normalizedPoint(for point: CGPoint) -> CGPoint {
-        let p = surface.convert(point, to: videoView)
+        let p = surface.convert(point, to: contentView)
         let cr = contentRect
         guard cr.width > 0, cr.height > 0 else { return CGPoint(x: 0.5, y: 0.5) }
         return CGPoint(x: min(max((p.x - cr.minX) / cr.width, 0), 1),
@@ -580,14 +676,18 @@ extension ViewerViewController: GestureTarget {
     }
 
     func cursorMovedRelative(dx: Double, dy: Double) {
-        let size = displayPointSize
-        cursor.x = min(max(cursor.x + CGFloat(dx) / size.width, 0), 1)
-        cursor.y = min(max(cursor.y + CGFloat(dy) / size.height, 0), 1)
+        if let exact = session.cursorNormalized {
+            cursor = exact
+        } else {
+            let size = displayPointSize
+            cursor.x = min(max(cursor.x + CGFloat(dx) / size.width, 0), 1)
+            cursor.y = min(max(cursor.y + CGFloat(dy) / size.height, 0), 1)
+        }
         followCursor()
     }
 
     func cursorMovedAbsolute(_ normalized: CGPoint) {
-        cursor = normalized
+        cursor = session.cursorNormalized ?? normalized
     }
 
     func zoom(by factor: CGFloat, from: CGPoint, to: CGPoint) {
@@ -612,7 +712,7 @@ extension ViewerViewController: GestureTarget {
 // MARK: - Keyboard delegates
 
 extension ViewerViewController: KeyboardInputDelegate, KeyBarDelegate {
-    func sendInput(_ event: InputEvent) { session.send(event) }
+    func sendInput(_ event: InputEvent) { send(event) }
 
     func handlePresses(_ presses: Set<UIPress>, down: Bool) -> Set<UIPress> {
         var rest = Set<UIPress>()
@@ -621,20 +721,20 @@ extension ViewerViewController: KeyboardInputDelegate, KeyBarDelegate {
                 rest.insert(press)
                 continue
             }
-            session.send(.key(code: code, down: down, modifiers: KeyMap.modifiers(from: key.modifierFlags)))
+            send(.key(code: code, down: down, modifiers: KeyMap.modifiers(from: key.modifierFlags)))
         }
         return rest
     }
 
     func keyBar(_ bar: KeyBar, tap code: UInt16, modifiers: Modifiers) {
-        session.send(.keyTap(code: code, modifiers: modifiers))
+        send(.keyTap(code: code, modifiers: modifiers))
     }
 
     func keyBarConfirmQuit(_ bar: KeyBar) {
         let alert = UIAlertController(title: "Quit app on the Mac?", message: "Sends ⌘Q to the frontmost app.", preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         alert.addAction(UIAlertAction(title: "Quit", style: .destructive) { [weak self] _ in
-            self?.session.send(.keyTap(code: MacKey.q, modifiers: .command))
+            self?.send(.keyTap(code: MacKey.q, modifiers: .command))
         })
         present(alert, animated: true)
     }

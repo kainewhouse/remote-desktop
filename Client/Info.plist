@@ -24,6 +24,7 @@
 	<true/>
 	<key>NSBonjourServices</key>
 	<array>
+		<string>_rfb._tcp</string>
 		<string>_rdesktop._tcp</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
