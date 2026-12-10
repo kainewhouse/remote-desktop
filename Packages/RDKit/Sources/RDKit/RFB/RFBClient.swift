@@ -343,25 +343,25 @@ public final class RFBClient: @unchecked Sendable {
 enum ZRLEDecoder {
     /// `data` is the inflated ZRLE payload for one rectangle (CPIXEL = 3 bytes, little-endian).
     static func decode(_ bytes: Data, x: Int, y: Int, w: Int, h: Int, into fb: Framebuffer) throws {
-        let d = [UInt8](bytes)
-        var p = 0
-        func need(_ n: Int) throws { if p + n > d.count { throw RDError.malformed("ZRLE truncated") } }
-        func cpixel() throws -> UInt32 {
-            try need(3)
-            let v = UInt32(d[p]) | UInt32(d[p + 1]) << 8 | UInt32(d[p + 2]) << 16
-            p += 3
-            return v
-        }
-        func runLength() throws -> Int {
-            var len = 1
-            while true {
-                try need(1)
-                let b = Int(d[p]); p += 1
-                len += b
-                if b != 255 { return len }
+        try bytes.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
+            guard let base = raw.baseAddress?.assumingMemoryBound(to: UInt8.self) else {
+                if w > 0 && h > 0 { throw RDError.malformed("ZRLE empty") }
+                return
             }
+            try decode(base, count: raw.count, x: x, y: y, w: w, h: h, into: fb)
         }
-        var tile = [UInt32](repeating: 0, count: 64 * 64)
+    }
+
+    private static func decode(_ d: UnsafePointer<UInt8>, count n: Int, x: Int, y: Int, w: Int, h: Int, into fb: Framebuffer) throws {
+        var p = 0
+        let truncated = RDError.malformed("ZRLE truncated")
+        @inline(__always) func cpixel(_ i: Int) -> UInt32 {
+            UInt32(d[i]) | UInt32(d[i + 1]) << 8 | UInt32(d[i + 2]) << 16
+        }
+        let tile = UnsafeMutablePointer<UInt32>.allocate(capacity: 64 * 64)
+        defer { tile.deallocate() }
+        var palette = [UInt32](repeating: 0, count: 128)
+
         var ty = y
         while ty < y + h {
             let th = min(64, y + h - ty)
@@ -369,55 +369,80 @@ enum ZRLEDecoder {
             while tx < x + w {
                 let tw = min(64, x + w - tx)
                 let count = tw * th
-                try need(1)
+                guard p < n else { throw truncated }
                 let sub = Int(d[p]); p += 1
                 switch sub {
                 case 0:
-                    for i in 0..<count { tile[i] = try cpixel() }
+                    guard p + count * 3 <= n else { throw truncated }
+                    for i in 0..<count { tile[i] = cpixel(p + i * 3) }
+                    p += count * 3
                 case 1:
-                    let c = try cpixel()
-                    for i in 0..<count { tile[i] = c }
+                    guard p + 3 <= n else { throw truncated }
+                    tile.update(repeating: cpixel(p), count: count)
+                    p += 3
                 case 2...16:
-                    var palette: [UInt32] = []
-                    for _ in 0..<sub { palette.append(try cpixel()) }
+                    guard p + sub * 3 <= n else { throw truncated }
+                    for i in 0..<sub { palette[i] = cpixel(p + i * 3) }
+                    p += sub * 3
                     let bits = sub == 2 ? 1 : (sub <= 4 ? 2 : 4)
+                    let mask = UInt8((1 << bits) - 1)
                     let rowBytes = (tw * bits + 7) / 8
-                    try need(rowBytes * th)
+                    guard p + rowBytes * th <= n else { throw truncated }
                     for row in 0..<th {
-                        let base = p + row * rowBytes
+                        let rowBase = d + p + row * rowBytes
+                        let out = tile + row * tw
                         for col in 0..<tw {
                             let bitPos = col * bits
-                            let byte = d[base + bitPos / 8]
-                            let shift = 8 - bits - (bitPos % 8)
-                            let idx = Int((byte >> UInt8(shift)) & UInt8((1 << bits) - 1))
-                            tile[row * tw + col] = idx < palette.count ? palette[idx] : 0
+                            let shift = 8 - bits - (bitPos & 7)
+                            let idx = Int((rowBase[bitPos >> 3] >> UInt8(shift)) & mask)
+                            out[col] = idx < sub ? palette[idx] : 0
                         }
                     }
                     p += rowBytes * th
                 case 128:
                     var i = 0
                     while i < count {
-                        let c = try cpixel()
-                        let len = try runLength()
-                        for _ in 0..<len where i < count { tile[i] = c; i += 1 }
+                        guard p + 3 <= n else { throw truncated }
+                        let c = cpixel(p); p += 3
+                        var len = 1
+                        while true {
+                            guard p < n else { throw truncated }
+                            let b = Int(d[p]); p += 1
+                            len += b
+                            if b != 255 { break }
+                        }
+                        let k = min(len, count - i)
+                        (tile + i).update(repeating: c, count: k)
+                        i += k
                     }
                 case 130...255:
-                    var palette: [UInt32] = []
-                    for _ in 0..<(sub - 128) { palette.append(try cpixel()) }
+                    let ps = sub - 128
+                    guard p + ps * 3 <= n else { throw truncated }
+                    for j in 0..<ps { palette[j] = cpixel(p + j * 3) }
+                    p += ps * 3
                     var i = 0
                     while i < count {
-                        try need(1)
+                        guard p < n else { throw truncated }
                         let b = Int(d[p]); p += 1
-                        let c = (b & 127) < palette.count ? palette[b & 127] : 0
-                        let len = b & 128 != 0 ? try runLength() : 1
-                        for _ in 0..<len where i < count { tile[i] = c; i += 1 }
+                        let idx = b & 127
+                        let c = idx < ps ? palette[idx] : 0
+                        var len = 1
+                        if b & 128 != 0 {
+                            while true {
+                                guard p < n else { throw truncated }
+                                let r = Int(d[p]); p += 1
+                                len += r
+                                if r != 255 { break }
+                            }
+                        }
+                        let k = min(len, count - i)
+                        (tile + i).update(repeating: c, count: k)
+                        i += k
                     }
                 default:
                     throw RDError.malformed("ZRLE subencoding \(sub)")
                 }
-                tile.withUnsafeBufferPointer { t in
-                    fb.withLock { fb.putLocked(x: tx, y: ty, w: tw, h: th, src: t.baseAddress!) }
-                }
+                fb.withLock { fb.putLocked(x: tx, y: ty, w: tw, h: th, src: tile) }
                 tx += 64
             }
             ty += 64

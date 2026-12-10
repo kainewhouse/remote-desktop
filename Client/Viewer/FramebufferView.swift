@@ -2,8 +2,8 @@ import UIKit
 import AVFoundation
 import RDKit
 
-/// Shows a VNC framebuffer: updates mark it dirty (any thread); a display link on main
-/// copies it into `layer.contents` at most once per screen refresh. Also draws the remote
+/// Shows a VNC framebuffer as a grid of tile layers: updates mark it dirty (any thread); a display
+/// link on main re-uploads only the changed tiles, at most once per screen refresh. Also draws the remote
 /// cursor (the server sends its shape; we position it ourselves so it moves instantly).
 final class FramebufferView: UIView {
     /// The framebuffer to draw from (swapped on reconnect).
@@ -17,6 +17,11 @@ final class FramebufferView: UIView {
     }
 
     private let cursorLayer = CALayer()
+    /// Framebuffer-pixel-sized container, scaled to aspect-fit; holds one sublayer per tile.
+    private let tilesLayer = CALayer()
+    private var tileLayers: [Int: CALayer] = [:]
+    private var tileGeneration = -1
+    private var tileFBSize = CGSize.zero
     private var cursorImage: CGImage?
     private var hotspot = CGPoint.zero
     private var cursorHidden = false
@@ -36,9 +41,9 @@ final class FramebufferView: UIView {
         super.init(frame: frame)
         backgroundColor = .black
         isUserInteractionEnabled = false
-        layer.contentsGravity = .resizeAspect
-        layer.magnificationFilter = .linear
-        layer.minificationFilter = .linear
+        tilesLayer.anchorPoint = CGPoint(x: 0, y: 0)
+        tilesLayer.actions = ["position": NSNull(), "bounds": NSNull(), "transform": NSNull(), "sublayers": NSNull()]
+        layer.addSublayer(tilesLayer)
         cursorLayer.contentsGravity = .resize
         cursorLayer.magnificationFilter = .linear
         cursorLayer.actions = ["position": NSNull(), "bounds": NSNull(), "contents": NSNull(), "hidden": NSNull()]
@@ -63,7 +68,9 @@ final class FramebufferView: UIView {
 
     /// Clears the picture (e.g. after reconnect, before the first update).
     func reset() {
-        layer.contents = nil
+        tilesLayer.sublayers?.forEach { $0.removeFromSuperlayer() }
+        tileLayers.removeAll()
+        tileGeneration = -1
     }
 
     func setPixelSize(_ size: CGSize) {
@@ -90,10 +97,46 @@ final class FramebufferView: UIView {
         let needs = dirty
         dirty = false
         dirtyLock.unlock()
-        guard needs, let fb = framebuffer, let image = fb.makeImage() else { return }
+        guard needs, let fb = framebuffer, let update = fb.takeDirtyTiles() else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        layer.contents = image
+        if update.generation != tileGeneration {
+            reset()
+            tileGeneration = update.generation
+            tileFBSize = CGSize(width: update.width, height: update.height)
+            tilesLayer.bounds = CGRect(origin: .zero, size: tileFBSize)
+            layoutTiles()
+        }
+        for t in update.tiles {
+            let key = t.row << 16 | t.column
+            let tl: CALayer
+            if let existing = tileLayers[key] {
+                tl = existing
+            } else {
+                tl = CALayer()
+                tl.actions = ["contents": NSNull(), "position": NSNull(), "bounds": NSNull()]
+                tl.magnificationFilter = .linear
+                tl.minificationFilter = .linear
+                tl.isOpaque = true
+                tl.frame = t.rect
+                tilesLayer.addSublayer(tl)
+                tileLayers[key] = tl
+            }
+            tl.contents = t.image
+        }
+        CATransaction.commit()
+    }
+
+    /// Aspect-fit the framebuffer-sized tile container into our bounds.
+    private func layoutTiles() {
+        guard tileFBSize.width > 0, tileFBSize.height > 0 else { return }
+        let cr = AVMakeRect(aspectRatio: tileFBSize, insideRect: bounds)
+        let scale = cr.width / tileFBSize.width
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        tilesLayer.transform = CATransform3DIdentity
+        tilesLayer.position = cr.origin
+        tilesLayer.transform = CATransform3DMakeScale(scale, scale, 1)
         CATransaction.commit()
     }
 
@@ -122,6 +165,7 @@ final class FramebufferView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        layoutTiles()
         layoutCursor()
     }
 

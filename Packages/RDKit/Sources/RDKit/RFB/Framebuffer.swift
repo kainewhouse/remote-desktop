@@ -2,11 +2,21 @@ import Foundation
 import CoreGraphics
 
 /// 32-bit pixel buffer, little-endian 0x00RRGGBB (BGRX in memory). Thread-safe via `lock`.
+/// Tracks which `tileSize`×`tileSize` tiles changed so a viewer only re-uploads those.
 public final class Framebuffer: @unchecked Sendable {
+    public static let tileSize = 256
+
     public private(set) var width = 0
     public private(set) var height = 0
+    /// Bumped on every resize (viewers rebuild their tiles).
+    public private(set) var generation = 0
     private(set) var pixels: UnsafeMutablePointer<UInt32>?
     let lock = NSLock()
+
+    public private(set) var tilesX = 0
+    public private(set) var tilesY = 0
+    private var dirty: [Bool] = []
+    private var anyDirty = false
 
     public init() {}
     deinit { pixels?.deallocate() }
@@ -18,6 +28,21 @@ public final class Framebuffer: @unchecked Sendable {
         let p = UnsafeMutablePointer<UInt32>.allocate(capacity: max(1, w * h))
         p.initialize(repeating: 0, count: max(1, w * h))
         pixels = p
+        generation += 1
+        tilesX = (w + Self.tileSize - 1) / Self.tileSize
+        tilesY = (h + Self.tileSize - 1) / Self.tileSize
+        dirty = [Bool](repeating: true, count: tilesX * tilesY)
+        anyDirty = true
+    }
+
+    /// Caller holds the lock. Rect already clipped.
+    @inline(__always)
+    private func markDirtyLocked(_ x0: Int, _ y0: Int, _ x1: Int, _ y1: Int) {
+        let ts = Self.tileSize
+        for ty in (y0 / ts)...((y1 - 1) / ts) {
+            for tx in (x0 / ts)...((x1 - 1) / ts) { dirty[ty * tilesX + tx] = true }
+        }
+        anyDirty = true
     }
 
     /// Caller holds the lock. Clips to bounds.
@@ -28,6 +53,7 @@ public final class Framebuffer: @unchecked Sendable {
         for row in y0..<y1 {
             (p + row * width + x0).update(repeating: color, count: x1 - x0)
         }
+        markDirtyLocked(x0, y0, x1, y1)
     }
 
     /// Caller holds the lock. `src` is w*h pixels, row-major.
@@ -38,6 +64,7 @@ public final class Framebuffer: @unchecked Sendable {
         for row in y0..<y1 {
             (p + row * width + x0).update(from: src + (row - y) * w + (x0 - x), count: x1 - x0)
         }
+        markDirtyLocked(x0, y0, x1, y1)
     }
 
     func copyRect(srcX: Int, srcY: Int, x: Int, y: Int, w: Int, h: Int) {
@@ -45,10 +72,13 @@ public final class Framebuffer: @unchecked Sendable {
         guard let p = pixels, w > 0, h > 0,
               srcX >= 0, srcY >= 0, srcX + w <= width, srcY + h <= height,
               x >= 0, y >= 0, x + w <= width, y + h <= height else { return }
-        let tmp = UnsafeMutablePointer<UInt32>.allocate(capacity: w * h)
-        defer { tmp.deallocate() }
-        for row in 0..<h { (tmp + row * w).update(from: p + (srcY + row) * width + srcX, count: w) }
-        for row in 0..<h { (p + (y + row) * width + x).update(from: tmp + row * w, count: w) }
+        // memmove handles overlap.
+        if y <= srcY {
+            for row in 0..<h { memmove(p + (y + row) * width + x, p + (srcY + row) * width + srcX, w * 4) }
+        } else {
+            for row in (0..<h).reversed() { memmove(p + (y + row) * width + x, p + (srcY + row) * width + srcX, w * 4) }
+        }
+        markDirtyLocked(x, y, x + w, y + h)
     }
 
     func withLock<T>(_ body: () throws -> T) rethrows -> T {
@@ -56,16 +86,63 @@ public final class Framebuffer: @unchecked Sendable {
         return try body()
     }
 
-    /// Snapshot as a CGImage (copies the pixels).
+    public struct Tile {
+        public let column: Int
+        public let row: Int
+        /// Tile rect in framebuffer pixels.
+        public let rect: CGRect
+        public let image: CGImage
+    }
+
+    public struct DirtyTiles {
+        public let generation: Int
+        public let width: Int
+        public let height: Int
+        public let tiles: [Tile]
+    }
+
+    /// Copies out every tile changed since the last call and clears the dirty marks.
+    /// Returns nil when nothing changed.
+    public func takeDirtyTiles() -> DirtyTiles? {
+        lock.lock(); defer { lock.unlock() }
+        guard anyDirty, let p = pixels, width > 0, height > 0 else { return nil }
+        anyDirty = false
+        let ts = Self.tileSize
+        var out: [Tile] = []
+        for ty in 0..<tilesY {
+            for tx in 0..<tilesX where dirty[ty * tilesX + tx] {
+                dirty[ty * tilesX + tx] = false
+                let x0 = tx * ts, y0 = ty * ts
+                let w = min(ts, width - x0), h = min(ts, height - y0)
+                var data = Data(count: w * h * 4)
+                data.withUnsafeMutableBytes { raw in
+                    let dst = raw.bindMemory(to: UInt32.self).baseAddress!
+                    for row in 0..<h { (dst + row * w).update(from: p + (y0 + row) * width + x0, count: w) }
+                }
+                if let img = Self.image(data: data, width: w, height: h) {
+                    out.append(Tile(column: tx, row: ty, rect: CGRect(x: x0, y: y0, width: w, height: h), image: img))
+                }
+            }
+        }
+        return DirtyTiles(generation: generation, width: width, height: height, tiles: out)
+    }
+
+    /// Snapshot of the whole framebuffer as a CGImage (copies the pixels).
     public func makeImage() -> CGImage? {
         lock.lock()
         guard let p = pixels, width > 0, height > 0 else { lock.unlock(); return nil }
         let data = Data(bytes: p, count: width * height * 4)
         let w = width, h = height
         lock.unlock()
+        return Self.image(data: data, width: w, height: h)
+    }
+
+    private static let colorSpace = CGColorSpaceCreateDeviceRGB()
+
+    private static func image(data: Data, width w: Int, height h: Int) -> CGImage? {
         guard let provider = CGDataProvider(data: data as CFData) else { return nil }
         return CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4,
-                       space: CGColorSpaceCreateDeviceRGB(),
+                       space: colorSpace,
                        bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
                        provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
