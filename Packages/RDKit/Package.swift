@@ -8,8 +8,9 @@ let package = Package(
         .library(name: "RDKit", targets: ["RDKit"]),
     ],
     targets: [
-        .target(name: "RDKit"),
+        .systemLibrary(name: "CZlib", path: "Sources/CZlib"),
+        .target(name: "RDKit", dependencies: ["CZlib"]),
         .executableTarget(name: "rdcli", dependencies: ["RDKit"]),
-        .testTarget(name: "RDKitTests", dependencies: ["RDKit"]),
+        .testTarget(name: "RDKitTests", dependencies: ["RDKit", "CZlib"]),
     ]
 )

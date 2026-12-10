@@ -2,6 +2,7 @@ import Foundation
 import Network
 import RDKit
 import VideoToolbox
+import ImageIO
 
 // rdcli — end-to-end test client for the host.
 //   rdcli pair <host> <code>          → saves secret to ~/.rdcli/<hostID>.json
@@ -12,7 +13,7 @@ struct Saved: Codable { var hostID: String; var hostName: String; var secret: Da
 
 let args = CommandLine.arguments
 func usage() -> Never {
-    print("usage: rdcli pair <host> <code> | stream <host> [seconds] | input <host>")
+    print("usage: rdcli pair <host> <code> | stream <host> [seconds] | input <host> | vnc <host> <user>")
     exit(2)
 }
 guard args.count >= 3 else { usage() }
@@ -123,6 +124,28 @@ case "stream", "input":
                 exit(frames > 0 && decodeErrors == 0 ? 0 : 1)
             }
         }
+    }
+case "vnc":
+    // rdcli vnc <host> <username>  (password prompted; or RD_VNC_PASSWORD)
+    guard args.count >= 4 else { usage() }
+    let user = args[3]
+    let pass = ProcessInfo.processInfo.environment["RD_VNC_PASSWORD"] ?? String(cString: getpass("Mac password for \(user): "))
+    let client = RFBClient(connection: NWConnection(to: .host(hostArg, port: RDConstants.screenSharingPort), using: .tcp))
+    let start = Date()
+    client.onClose = { e in print("closed: \(e.map { "\($0)" } ?? "ok")") }
+    Task {
+        do {
+            let info = try await client.connect(username: user, password: pass)
+            print("logged in: \(info.name) \(info.width)x\(info.height) server=\(info.version) in \(String(format: "%.2f", Date().timeIntervalSince(start)))s")
+            try await Task.sleep(nanoseconds: 4_000_000_000)
+            let el = Date().timeIntervalSince(start)
+            print(String(format: "updates=%d (%.1f/s) received=%.1f MB", client.updatesReceived, Double(client.updatesReceived) / el, Double(client.bytesReceived) / 1e6))
+            if let img = client.framebuffer.makeImage(), let dest = CGImageDestinationCreateWithURL(URL(fileURLWithPath: "/tmp/rdcli-vnc.png") as CFURL, "public.png" as CFString, 1, nil) {
+                CGImageDestinationAddImage(dest, img, nil); CGImageDestinationFinalize(dest)
+                print("saved /tmp/rdcli-vnc.png")
+            }
+            client.close(); exit(0)
+        } catch { print("failed: \(error.localizedDescription)"); exit(1) }
     }
 default:
     usage()

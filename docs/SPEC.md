@@ -1,6 +1,12 @@
 # remote-desktop — Spec
 
-Personal replacement for DualMac (iPhone → Mac remote control). Two native apps:
+Personal replacement for DualMac (iPhone → Mac remote control).
+
+## Modes (updated 2026-12-10)
+1. **Screen Sharing mode (primary, no Mac app):** the iOS app speaks VNC/RFB to macOS's built-in Screen Sharing (port 5900, Bonjour `_rfb._tcp`) and signs in with your **Mac username + password**, using Apple's auth (RFB security type 30: DH + AES-128). This is how DualMac works. It works at the login window and with the lid closed (if the Mac is awake or can wake for network access), runs as your real user with all your permissions, and needs no TCC grants. Codecs: ZRLE/Hextile/CopyRect/Raw, plus the cursor pseudo-encoding.
+2. **Fast mode (optional Mac app):** the custom H.264 host described below. It needs the host app plus Screen Recording and Accessibility permissions. Lower latency and bandwidth once you're logged in.
+
+Original two-app design:
 
 - **Host** (macOS menu-bar app) — captures the screen, encodes H.264 in hardware, injects mouse/keyboard input.
 - **Client** (iOS app) — discovers/pairs with hosts, shows the live screen, sends touch/keyboard input.

@@ -13,12 +13,15 @@ public final class HostBrowser: @unchecked Sendable {
     private let queue = DispatchQueue(label: "rd.browser")
     public var onChange: (([DiscoveredHost]) -> Void)?
 
-    public init() {}
+    public let serviceType: String
+
+    /// `type`: RDConstants.bonjourType (fast-mode host app) or RDConstants.screenSharingBonjourType (built-in Screen Sharing).
+    public init(type: String = RDConstants.bonjourType) { serviceType = type }
 
     public func start() {
         let params = NWParameters()
         params.includePeerToPeer = false
-        let b = NWBrowser(for: .bonjourWithTXTRecord(type: RDConstants.bonjourType, domain: nil), using: params)
+        let b = NWBrowser(for: .bonjourWithTXTRecord(type: serviceType, domain: nil), using: params)
         b.browseResultsChangedHandler = { [weak self] results, _ in
             let hosts = results.compactMap { r -> DiscoveredHost? in
                 guard case .service(let name, _, _, _) = r.endpoint else { return nil }

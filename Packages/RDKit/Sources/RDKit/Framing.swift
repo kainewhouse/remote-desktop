@@ -4,6 +4,8 @@ public enum RDConstants {
     public static let protocolVersion = 1
     public static let defaultPort: UInt16 = 47800
     public static let bonjourType = "_rdesktop._tcp"
+    public static let screenSharingBonjourType = "_rfb._tcp"
+    public static let screenSharingPort: UInt16 = 5900
     public static let maxFrameSize = 32 * 1024 * 1024
 }
 
