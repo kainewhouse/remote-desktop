@@ -1,6 +1,6 @@
 PROJECT = RemoteDesktop.xcodeproj
 DERIVED = build/DerivedData
-DEVICE ?= $(shell xcrun devicectl list devices 2>/dev/null | awk '/available \(paired\)/ && /iPhone/ {print $$3; exit}')
+DEVICE ?= $(shell xcrun devicectl list devices 2>/dev/null | grep -i iphone | grep -oE '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}' | head -1)
 
 .PHONY: gen test host host-run ios ios-sim cli clean
 
