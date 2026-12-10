@@ -221,7 +221,7 @@ struct HostListView: View {
             Button {
                 router.sheet = .signIn(.saved(host), error: nil)
             } label: {
-                Label("Change Login…", systemImage: "person.crop.circle")
+                Label("Edit Login & Tailscale…", systemImage: "person.crop.circle")
             }
         }
         Button(role: .destructive) {

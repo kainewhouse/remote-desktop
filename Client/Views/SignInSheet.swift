@@ -31,13 +31,14 @@ struct SignInSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
     @State private var address = ""
+    @State private var awayAddress = ""
     @State private var username = ""
     @State private var password = ""
     @State private var remember = true
     @State private var didLoad = false
     @FocusState private var focus: Field?
 
-    private enum Field { case name, address, username, password }
+    private enum Field { case name, address, away, username, password }
 
     private var isManual: Bool {
         if case .manual = target { return true }
@@ -85,6 +86,20 @@ struct SignInSheet: View {
                     Text("Mac")
                 } footer: {
                     Text("LAN IP, Tailscale IP (100.x), or MagicDNS name.")
+                }
+            }
+
+            if !isManual {
+                Section {
+                    TextField("Tailscale name or 100.x IP", text: $awayAddress)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .focused($focus, equals: .away)
+                } header: {
+                    Text("Away from home (Tailscale)")
+                } footer: {
+                    Text("Used when the Mac isn’t nearby. Turn Tailscale on on this iPhone. The Mac must be awake (plugged in with “Prevent sleep” on helps).")
                 }
             }
 
@@ -145,12 +160,28 @@ struct SignInSheet: View {
         let store = HostStore.shared
         let existing = existingHost
         username = existing?.username ?? store.lastUsername
+        if let a = existing?.addresses.first(where: { $0.kind == .tailscale || $0.kind == .hostname }) {
+            awayAddress = a.host
+        } else {
+            awayAddress = Self.tailscaleGuess(for: target)
+        }
         if let existing, error == nil, let saved = store.vncPassword(for: existing.hostID) {
             password = saved
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
             if isManual { focus = .address } else { focus = username.isEmpty ? .username : .password }
         }
+    }
+
+    /// MagicDNS short name derived from the Mac's Bonjour name ("Kai’s Laptop" → "kais-laptop").
+    private static func tailscaleGuess(for target: SignInTarget) -> String {
+        let name: String
+        switch target {
+        case .discovered(let d): name = d.name
+        case .saved(let h): name = h.serviceName ?? ""
+        case .manual: name = ""
+        }
+        return HostStore.sanitizedName(name).lowercased()
     }
 
     private func submit() {
@@ -174,6 +205,11 @@ struct SignInSheet: View {
             }
         }
         host.username = trimmedUsername
+        if !isManual {
+            let away = awayAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+            host.addresses.removeAll { $0.kind == .tailscale || $0.kind == .hostname }
+            if !away.isEmpty { host.addresses.append(HostStore.address(for: away)) }
+        }
         store.upsert(host)
         store.lastUsername = trimmedUsername
         store.setVNCPassword(remember ? password : nil, for: host.hostID)
