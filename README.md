@@ -25,6 +25,12 @@ To compare modes, enable **Show stats**, then scroll the same document on the sa
 
 Screen Sharing keeps one screen request in flight. The phone requests another capture after decoding the last rectangle, so taps and keystrokes sent during the transfer can reach the Mac before the next request. This can reduce the refresh rate on high-latency links. The phone still presents only complete updates. Checking the snapshot generation on the main thread is independent of the pixel-copy lock.
 
+### Large moving backgrounds
+
+An animated lock screen can change nearly every pixel across several displays. After two consecutive updates of at least 512 KiB that each take at least 120 ms to transfer and decode, the iPhone waits 250–750 ms before requesting the next capture. This gives the Mac time to handle input between large writes. The app sends input immediately. Motion or scrolling cancels the pause, and a click shortens it. Typing can extend the gap to a maximum of 1.2 seconds. A smaller or faster update ends the pause automatically.
+
+This works from byte counts and timing. It does not inspect the screen for a login prompt or change any Mac settings. Video and other large animations on a slow link can also refresh less frequently. It cannot interrupt a transfer that is already underway.
+
 A tap sends the target coordinates, button press, release and any modifiers together. Drag events are sent as they happen. Keyboard input cancels remaining scroll momentum, and each soft key is sent immediately with its release.
 
 **Input send** measures the most recent click or key write through local network completion. **Next update** measures from the first pending input to the end of the next pixel update that began after it. Neither proves when macOS handled the input. Unrelated screen changes can affect the second number. The statistics store timings only.

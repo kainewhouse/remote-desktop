@@ -56,8 +56,14 @@ public final class RFBClient: @unchecked Sendable {
 
     public let pixelFormat: RFBPixelFormat
     private var lastProgress: UInt64 = 0
+    private let paceLargeUpdates: Bool
+    // Accessed only on queue. Input writes never wait on this queue.
+    private var pacing = RefreshPacing()
+    private var delayedRequest: DispatchWorkItem?
 
-    public init(connection: NWConnection, pixelFormat: RFBPixelFormat = .fullColor) {
+    public init(connection: NWConnection, pixelFormat: RFBPixelFormat = .fullColor,
+                paceLargeUpdates: Bool = false) {
+        self.paceLargeUpdates = paceLargeUpdates
         self.pixelFormat = pixelFormat
         self.connection = connection
     }
@@ -161,6 +167,8 @@ public final class RFBClient: @unchecked Sendable {
         queue.async { [self] in
             guard !closed else { return }
             closed = true
+            delayedRequest?.cancel()
+            delayedRequest = nil
             loopTask?.cancel()
             connection.cancel()
             let cb = onClose
@@ -178,8 +186,21 @@ public final class RFBClient: @unchecked Sendable {
     /// Send a complete input event immediately, independently of framebuffer decoding.
     /// Keep only timing information. No key values or text are stored for diagnostics.
     public func sendInput(_ data: Data) {
+        // A click starts with a button press and includes its release in the same write.
+        let click = data.first == 5 && data.count >= 12 && data[data.startIndex + 1] & 7 != 0
+        let kind: RefreshPacing.Input = data.first == 4 ? .key : (click ? .click : .motion)
+        defer {
+            if paceLargeUpdates {
+                let time = DispatchTime.now().uptimeNanoseconds
+                queue.async { [weak self] in
+                    guard let self, !closed else { return }
+                    pacing.input(kind, now: time)
+                    if delayedRequest != nil { scheduleIncrementalRequest() }
+                }
+            }
+        }
         // Track keys and discrete clicks, but not continuous motion or wheel bursts.
-        guard data.first == 4 || (data.first == 5 && data.count >= 12 && data[data.startIndex + 1] & 7 != 0) else {
+        guard kind != .motion else {
             send(data)
             return
         }
@@ -203,6 +224,21 @@ public final class RFBClient: @unchecked Sendable {
         d.appendBE(UInt16(encodings.count))
         for e in encodings { d.appendBE(UInt32(bitPattern: e)) }
         send(d)
+    }
+
+    private func scheduleIncrementalRequest() {
+        delayedRequest?.cancel()
+        delayedRequest = nil
+        guard !closed else { return }
+        let delay = pacing.remaining(now: DispatchTime.now().uptimeNanoseconds)
+        guard delay > 0 else { requestUpdate(incremental: true); return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, !closed else { return }
+            delayedRequest = nil
+            requestUpdate(incremental: true)
+        }
+        delayedRequest = work
+        queue.asyncAfter(deadline: .now() + .nanoseconds(Int(delay)), execute: work)
     }
 
     public func requestUpdate(incremental: Bool) {
@@ -280,6 +316,7 @@ public final class RFBClient: @unchecked Sendable {
         // Keep one request outstanding, including before the first tap/keystroke.
         // While decoding, the outbound stream is free for input.
         let start = DispatchTime.now().uptimeNanoseconds
+        let initialBytes = bytesReceived - reader.unreadBytes
         var resized = false
         var hasPixels = false
         var i = 0
@@ -312,7 +349,8 @@ public final class RFBClient: @unchecked Sendable {
             if i < n && enc >= 0 { progress() }
         }
         let elapsed = DispatchTime.now().uptimeNanoseconds - start
-        requestUpdate(incremental: !resized)
+        let payloadBytes = bytesReceived - reader.unreadBytes - initialBytes
+        if !paceLargeUpdates { requestUpdate(incremental: !resized) }
         counters.withLock { [hasPixels] in
             $0.updates += 1
             $0.lastTransferMS = Double(elapsed) / 1_000_000
@@ -321,7 +359,22 @@ public final class RFBClient: @unchecked Sendable {
                 $0.pendingInput = nil
             }
         }
-        queue.async { [weak self] in self?.onUpdate?() }
+        queue.async { [weak self, resized] in
+            guard let self, !closed else { return }
+            if paceLargeUpdates {
+                if resized {
+                    delayedRequest?.cancel()
+                    delayedRequest = nil
+                    pacing = RefreshPacing()
+                    requestUpdate(incremental: false)
+                } else {
+                    pacing.completed(bytes: payloadBytes, duration: elapsed,
+                                     now: DispatchTime.now().uptimeNanoseconds)
+                    scheduleIncrementalRequest()
+                }
+            }
+            onUpdate?()
+        }
     }
 
     private func progress() {
@@ -641,6 +694,7 @@ final class StreamReader {
     private let connection: NWConnection
     private var buffer = Data()
     private var pos = 0
+    var unreadBytes: Int { buffer.count - pos }
     private let onBytes: (Int) -> Void
 
     init(connection: NWConnection, onBytes: @escaping (Int) -> Void) {

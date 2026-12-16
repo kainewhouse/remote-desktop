@@ -163,7 +163,7 @@ final class VNCSessionController: RemoteSession, @unchecked Sendable {
         let remote = winner.pathKind == "Tailscale" || nw.endpoint.pathKind == "Tailscale"
             || nw.currentPath?.usesInterfaceType(.cellular) == true
         let format = useFullColorFallback ? .fullColor : AppSettings.screenSharingColor.format(remote: remote)
-        let client = RFBClient(connection: nw, pixelFormat: format)
+        let client = RFBClient(connection: nw, pixelFormat: format, paceLargeUpdates: true)
         self.client = client
         // A partially drawn scroll shows rows from multiple scroll positions.
         client.onUpdate = { [weak self] in self?.onFrameUpdate?() }

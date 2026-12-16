@@ -152,6 +152,48 @@ final class ProgressiveRFBTests: XCTestCase {
         XCTAssertGreaterThan(try XCTUnwrap(client.lastInputUpdateMS), 80)
     }
 
+    func testAnimatedScreenLeavesAnInputWindowAndResumesRefreshing() async throws {
+        let server = try ProgressiveServer()
+        let complete = expectation(description: "normal updates resume after heavy transfers")
+        server.afterHandshake = { [weak server] connection, reader in
+            guard let server else { return }
+            // Repaint the mock screen twice per message, transferring over 512 KiB.
+            var body = Data()
+            for _ in 0..<2 {
+                body.append(contentsOf: [0,0,0,0,1,0,1,0,0,0,0,0])
+                body.append(Data(repeating: 42, count: 256 * 256 * 4))
+            }
+            for index in 1...2 {
+                server.send(connection, Data([0,0,0,2]))
+                try await Task.sleep(nanoseconds: 160_000_000)
+                server.send(connection, body)
+                if index == 2 {
+                    // A key sent after decoding must still beat the next request.
+                    let key = try await reader.bytes(16)
+                    XCTAssertEqual(Array(key), [4,1,0,0,0,0,0,97, 4,0,0,0,0,0,0,97])
+                }
+                let next = try await reader.bytes(10)
+                XCTAssertEqual(Array(next.prefix(2)), [3,1])
+            }
+            server.send(connection, Data([0,0,0,0]))
+            let normal = try await reader.bytes(10)
+            XCTAssertEqual(Array(normal.prefix(2)), [3,1])
+            complete.fulfill()
+        }
+        let port = try await server.start()
+        defer { server.stop() }
+        let connection = NWConnection(to: .host("127.0.0.1", port: port), using: RDConnection.tcpParameters())
+        let client = RFBClient(connection: connection, paceLargeUpdates: true)
+        defer { client.close() }
+        let input = VNCInputTranslator(width: 256, height: 256, write: client.sendInput)
+        client.onUpdate = { [weak client] in
+            if client?.updatesReceived == 2 { input.handle(.text("a")) }
+        }
+        defer { client.onUpdate = nil }
+        _ = try await client.connect(username: "", password: "")
+        await fulfillment(of: [complete], timeout: 5)
+    }
+
     func testProgressBeforeCompleteZRLEUpdate() async throws {
         let server = try ProgressiveServer(); let port = try await server.start(); defer { server.stop() }
         let client = RFBClient(connection: NWConnection(to: .host("127.0.0.1", port: port), using: .tcp))
