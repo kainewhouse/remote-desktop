@@ -36,10 +36,9 @@ public final class RFBClient: @unchecked Sendable {
         var bytes = 0
         var updates = 0
         var lastTransferMS = 0.0
-        var pendingKey: UInt64?
-        var lastKey: UInt64?
+        var pendingInput: UInt64?
         var lastWriteMS: Double?
-        var lastKeyUpdateMS: Double?
+        var lastInputUpdateMS: Double?
     }
     private let counters = OSAllocatedUnfairLock(initialState: Counters())
     public var bytesReceived: Int { counters.withLock { $0.bytes } }
@@ -47,9 +46,9 @@ public final class RFBClient: @unchecked Sendable {
     /// Receipt of the update header through the last decoded rectangle, excluding idle time.
     public var lastTransferMS: Double { counters.withLock { $0.lastTransferMS } }
     /// Local network stack completion, not an acknowledgement from the Mac.
-    public var lastKeyWriteMS: Double? { counters.withLock { $0.lastWriteMS } }
+    public var lastInputWriteMS: Double? { counters.withLock { $0.lastWriteMS } }
     /// First subsequent screen update, which can include unrelated screen changes.
-    public var lastKeyUpdateMS: Double? { counters.withLock { $0.lastKeyUpdateMS } }
+    public var lastInputUpdateMS: Double? { counters.withLock { $0.lastInputUpdateMS } }
     /// Rectangles received per encoding number (diagnostics).
     public private(set) var rectsByEncoding: [Int32: Int] = [:]
     /// Seconds spent inflating/decoding ZRLE rectangles (excludes waiting for the network).
@@ -179,17 +178,16 @@ public final class RFBClient: @unchecked Sendable {
     /// Send a complete input event immediately, independently of framebuffer decoding.
     /// Keep only timing information. No key values or text are stored for diagnostics.
     public func sendInput(_ data: Data) {
-        guard data.first == 4 else {
-            counters.withLock { $0.lastKey = nil }
+        // Track keys and discrete clicks, but not continuous motion or wheel bursts.
+        guard data.first == 4 || (data.first == 5 && data.count >= 12 && data[data.startIndex + 1] & 7 != 0) else {
             send(data)
             return
         }
         let start = DispatchTime.now().uptimeNanoseconds
         counters.withLock {
-            $0.lastKey = start
-            if $0.pendingKey == nil || start - ($0.pendingKey ?? start) > 2_000_000_000 {
-                $0.pendingKey = start
-                $0.lastKeyUpdateMS = nil
+            if $0.pendingInput == nil || start - ($0.pendingInput ?? start) > 2_000_000_000 {
+                $0.pendingInput = start
+                $0.lastInputUpdateMS = nil
             }
         }
         connection.send(content: data, completion: .contentProcessed { [weak self] error in
@@ -278,15 +276,10 @@ public final class RFBClient: @unchecked Sendable {
     private func readFramebufferUpdate() async throws {
         _ = try await reader.bytes(1)
         let n = Int(try await reader.u16())
-        // Pipeline scrolling immediately. During a typing burst, let keys get
-        // ahead of the next capture request instead of keeping the Mac busy
-        // encoding another screen while it is still sending the current one.
+        // A server can serialize input handling behind its framebuffer writes.
+        // Keep one request outstanding, including before the first tap/keystroke.
+        // While decoding, the outbound stream is free for input.
         let start = DispatchTime.now().uptimeNanoseconds
-        let typing = counters.withLock { state in
-            guard let key = state.lastKey else { return false }
-            return key >= start || start - key < 450_000_000
-        }
-        if !typing { requestUpdate(incremental: true) }
         var resized = false
         var hasPixels = false
         var i = 0
@@ -319,13 +312,13 @@ public final class RFBClient: @unchecked Sendable {
             if i < n && enc >= 0 { progress() }
         }
         let elapsed = DispatchTime.now().uptimeNanoseconds - start
-        if resized || typing { requestUpdate(incremental: !resized) }
+        requestUpdate(incremental: !resized)
         counters.withLock { [hasPixels] in
             $0.updates += 1
             $0.lastTransferMS = Double(elapsed) / 1_000_000
-            if hasPixels, let key = $0.pendingKey, key <= start {
-                $0.lastKeyUpdateMS = Double(start + elapsed - key) / 1_000_000
-                $0.pendingKey = nil
+            if hasPixels, let key = $0.pendingInput, key <= start {
+                $0.lastInputUpdateMS = Double(start + elapsed - key) / 1_000_000
+                $0.pendingInput = nil
             }
         }
         queue.async { [weak self] in self?.onUpdate?() }

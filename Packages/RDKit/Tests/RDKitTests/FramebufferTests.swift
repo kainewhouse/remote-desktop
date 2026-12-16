@@ -16,6 +16,20 @@ final class FramebufferTests: XCTestCase {
         XCTAssertNil(fb.takeDirtyTiles())
     }
 
+    func testCheckingSnapshotDoesNotWaitForPixelLock() {
+        let fb = Framebuffer()
+        fb.resize(width: 100, height: 100)
+        let revision = fb.generation
+        let checked = expectation(description: "generation check finishes during a framebuffer write")
+        fb.withLock {
+            DispatchQueue.global().async {
+                XCTAssertTrue(fb.isCurrentGeneration(revision))
+                checked.fulfill()
+            }
+            wait(for: [checked], timeout: 1)
+        }
+    }
+
     func testResizeInvalidatesSnapshotAndMarksAllDirty() throws {
         let fb = Framebuffer()
         fb.resize(width: 300, height: 260)

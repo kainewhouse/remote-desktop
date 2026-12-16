@@ -100,7 +100,7 @@ private final class ProgressiveServer {
 }
 
 final class ProgressiveRFBTests: XCTestCase {
-    func testKeyDuringInFlightScreenUpdate() async throws {
+    func testClickAndKeyPrecedeNextScreenRequestDuringStalledUpdate() async throws {
         let server = try ProgressiveServer()
         let received = expectation(description: "key arrives before server releases the next rectangle")
         let completed = expectation(description: "screen update after key input")
@@ -111,8 +111,9 @@ final class ProgressiveRFBTests: XCTestCase {
             // press/release. A client which blocks input on the redraw will time out.
             let pixel: [UInt8] = [0,0,0,0,0,1,0,1,0,0,0,0,0x11,0x22,0x33,0]
             server.send(c, Data([0,0,0,2] + pixel))
-            let next = try await reader.bytes(10)
-            XCTAssertEqual(Array(next.prefix(2)), [3,1])
+            // An early incremental request would consume the server's next turn.
+            let click = try await reader.bytes(12)
+            XCTAssertEqual(Array(click), [5,1,0,64,0,128, 5,0,0,64,0,128])
             let key = try await reader.bytes(16)
             let end = DispatchTime.now().uptimeNanoseconds
             if let start = sentAt.withLock({ $0 }) {
@@ -122,6 +123,8 @@ final class ProgressiveRFBTests: XCTestCase {
             received.fulfill()
             try await Task.sleep(nanoseconds: 100_000_000)
             server.send(c, Data(pixel))
+            let next = try await reader.bytes(10)
+            XCTAssertEqual(Array(next.prefix(2)), [3,1])
             // This is the first new framebuffer response after the key.
             server.send(c, Data([0,0,0,1] + pixel))
             let following = try await reader.bytes(10)
@@ -136,6 +139,7 @@ final class ProgressiveRFBTests: XCTestCase {
         let input = VNCInputTranslator(width: 256, height: 256, write: client.sendInput)
         client.onProgress = {
             sentAt.withLock { $0 = DispatchTime.now().uptimeNanoseconds }
+            input.click(.left, at: CGPoint(x: 0.25, y: 0.5), modifiers: [])
             input.handle(.text("a"))
         }
         let decoded = expectation(description: "next update decoded")
@@ -144,8 +148,8 @@ final class ProgressiveRFBTests: XCTestCase {
         _ = try await client.connect(username: "", password: "")
         await fulfillment(of: [received, completed, decoded], timeout: 5)
         client.onProgress = nil
-        XCTAssertNotNil(client.lastKeyWriteMS)
-        XCTAssertGreaterThan(try XCTUnwrap(client.lastKeyUpdateMS), 80)
+        XCTAssertNotNil(client.lastInputWriteMS)
+        XCTAssertGreaterThan(try XCTUnwrap(client.lastInputUpdateMS), 80)
     }
 
     func testProgressBeforeCompleteZRLEUpdate() async throws {

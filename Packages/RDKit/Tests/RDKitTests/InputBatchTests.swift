@@ -31,6 +31,23 @@ final class InputBatchTests: XCTestCase {
         XCTAssertEqual(writes.count, 3)
     }
 
+    func testTouchClickIncludesPositionAndModifiersWithoutDelayingDrag() {
+        var writes = [Data]()
+        let input = VNCInputTranslator(width: 100, height: 80) { writes.append($0) }
+        input.click(.right, at: CGPoint(x: 1, y: 0.25), modifiers: .command)
+        XCTAssertEqual(writes, [Data([4,1,0,0,0,0,255,235, 5,4,0,99,0,20,
+                                     5,0,0,99,0,20, 4,0,0,0,0,0,255,235])])
+        input.click(.left, at: nil, modifiers: [])
+        XCTAssertEqual(writes[1], Data([5,1,0,99,0,20, 5,0,0,99,0,20]))
+        input.handle(.button(.left, down: true, clickCount: 1, modifiers: []))
+        XCTAssertEqual(writes.last, Data([5,1,0,99,0,20]))
+        input.handle(.pointerRelative(dx: -1, dy: 7))
+        XCTAssertEqual(writes.last, Data([5,1,0,98,0,27]))
+        input.handle(.button(.left, down: false, clickCount: 1, modifiers: []))
+        XCTAssertEqual(writes.last, Data([5,0,0,98,0,27]))
+        XCTAssertEqual(writes.count, 5)
+    }
+
     func testLongInputFlushesInBoundedChunks() {
         var writes = [Data]()
         let input = VNCInputTranslator(width: 100, height: 80) { writes.append($0) }

@@ -18,8 +18,8 @@ struct SessionStats {
     var mbps: Double = 0
     var rttMs: Double?
     var lastTransferMS: Double?
-    var keyWriteMS: Double?
-    var keyUpdateMS: Double?
+    var inputWriteMS: Double?
+    var inputUpdateMS: Double?
     var resolution: String = "–"
     var path: String = "–"
 }

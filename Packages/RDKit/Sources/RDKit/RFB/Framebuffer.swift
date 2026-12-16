@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import os
 
 /// 32-bit pixel buffer, little-endian 0x00RRGGBB (BGRX in memory). Thread-safe via `lock`.
 /// Tracks which `tileSize`×`tileSize` tiles changed so a viewer only re-uploads those.
@@ -9,7 +10,9 @@ public final class Framebuffer: @unchecked Sendable {
     public private(set) var width = 0
     public private(set) var height = 0
     /// Bumped on every resize (viewers rebuild their tiles).
-    public private(set) var generation = 0
+    // The main thread must never wait for a large pixel copy to check a snapshot.
+    private let revision = OSAllocatedUnfairLock(initialState: 0)
+    public var generation: Int { revision.withLock { $0 } }
     private(set) var pixels: UnsafeMutablePointer<UInt32>?
     let lock = NSLock()
 
@@ -28,7 +31,7 @@ public final class Framebuffer: @unchecked Sendable {
         let p = UnsafeMutablePointer<UInt32>.allocate(capacity: max(1, w * h))
         p.initialize(repeating: 0, count: max(1, w * h))
         pixels = p
-        generation += 1
+        revision.withLock { $0 += 1 }
         tilesX = (w + Self.tileSize - 1) / Self.tileSize
         tilesY = (h + Self.tileSize - 1) / Self.tileSize
         dirty = [Bool](repeating: true, count: tilesX * tilesY)
@@ -132,8 +135,7 @@ public final class Framebuffer: @unchecked Sendable {
     }
 
     public func isCurrentGeneration(_ value: Int) -> Bool {
-        lock.lock(); defer { lock.unlock() }
-        return generation == value
+        generation == value
     }
 
     public func markAllDirty() {

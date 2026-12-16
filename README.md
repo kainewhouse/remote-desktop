@@ -23,11 +23,13 @@ Under **Settings → Screen Sharing → Color**, Automatic requests 16-bit color
 
 To compare modes, enable **Show stats**, then scroll the same document on the same connection. Check the path, color depth, updates per second, and Mbps. “Last update” measures time from the update header through decoding its last rectangle. It excludes idle time, input transit and display time. Test cursor movement during scrolling as well as full-window changes.
 
-The phone requests a redraw when an update finishes. The decoder can work incrementally, but showing partial rows during a two-finger scroll can cause visible tearing. Screen requests overlap scrolling. For 450 ms after a key event the client finishes reading the current update before requesting another capture, giving key events priority. Keyboard input cancels remaining scroll momentum. The app writes each soft-key press and release together immediately, without waiting for another character.
+Screen Sharing keeps one screen request in flight. The phone requests another capture after decoding the last rectangle, so taps and keystrokes sent during the transfer can reach the Mac before the next request. This can reduce the refresh rate on high-latency links. The phone still presents only complete updates. Checking the snapshot generation on the main thread is independent of the pixel-copy lock.
 
-**Key send** measures time from input submission to completion in the local network stack. **Next update** measures from the first pending key to the end of the next pixel update that began after it. Neither proves when macOS handled the key. Other changes on screen can affect the second number. The statistics store timings only.
+A tap sends the target coordinates, button press, release and any modifiers together. Drag events are sent as they happen. Keyboard input cancels remaining scroll momentum, and each soft key is sent immediately with its release.
 
-Run `cd Packages/RDKit && swift test -c release --filter ProgressiveRFBTests` to check partial decoding and typing during a stalled update. The mock server withholds part of a screen update until it receives the key. The test measures protocol delivery on the test machine. Actual keyboard latency requires a live phone-to-Mac session.
+**Input send** measures the most recent click or key write through local network completion. **Next update** measures from the first pending input to the end of the next pixel update that began after it. Neither proves when macOS handled the input. Unrelated screen changes can affect the second number. The statistics store timings only.
+
+Run `cd Packages/RDKit && swift test -c release --filter ProgressiveRFBTests` to check partial decoding and input during a stalled update. The mock server withholds part of the screen until it receives both a click and a key ahead of the next screen request. Actual interaction latency requires a live phone-to-Mac session.
 
 ## Optional Fast mode with the Mac host
 1. Launch the host. Grant **Screen Recording** and **Accessibility** from its menu-bar panel, then relaunch it.

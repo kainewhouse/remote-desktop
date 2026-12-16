@@ -402,9 +402,9 @@ final class ViewerViewController: UIViewController {
         if fastSession != nil {
             text += "RTT \(s.rttMs.map { String(format: "%.0f ms", $0) } ?? "–")\n"
         } else {
-            if let write = s.keyWriteMS {
-                let update = s.keyUpdateMS.map { String(format: "%.0f ms", $0) } ?? "–"
-                text += String(format: "Key send %.0f ms", write) + " · Next update " + update + "\n"
+            if let write = s.inputWriteMS {
+                let update = s.inputUpdateMS.map { String(format: "%.0f ms", $0) } ?? "–"
+                text += String(format: "Input send %.0f ms", write) + " · Next update " + update + "\n"
             }
             if let ms = s.lastTransferMS {
                 text += String(format: "Last update %.0f ms\n", ms)
@@ -669,6 +669,21 @@ extension ViewerViewController: GestureTarget {
     var stickyModifiers: Modifiers { modifierState.active }
 
     func consumeStickyModifiers() { modifierState.consume() }
+
+    func click(_ button: MouseButton, count: Int, at normalized: CGPoint?) {
+        let mods = stickyModifiers
+        if let vnc = vncSession {
+            vnc.click(button, at: normalized, modifiers: mods)
+            if normalized != nil { syncRemoteCursor() }
+        } else {
+            if let n = normalized {
+                send(.pointerAbsolute(x: Double(n.x), y: Double(n.y)))
+                cursorMovedAbsolute(n)
+            }
+            send(.button(button, down: true, clickCount: count, modifiers: mods))
+            send(.button(button, down: false, clickCount: count, modifiers: mods))
+        }
+    }
 
     func send(_ event: InputEvent) {
         switch event {

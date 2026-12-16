@@ -144,8 +144,26 @@ public final class VNCInputTranslator {
         mods.reversed().forEach { key($0, false) }
     }
 
+    /// A tap already includes its release. Send both edges and any modifiers
+    /// together. Real drags still flush each down, move and up immediately.
+    public func click(_ button: MouseButton, at point: CGPoint?, modifiers: Modifiers) {
+        if let point {
+            x = Double(point.x) * Double(width)
+            y = Double(point.y) * Double(height)
+            clamp()
+        }
+        // Both RFB button messages carry the absolute position.
+        translate(.button(button, down: true, clickCount: 1, modifiers: modifiers))
+        translate(.button(button, down: false, clickCount: 1, modifiers: modifiers))
+        packet?.flush()
+    }
+
     public func handle(_ event: InputEvent) {
-        defer { packet?.flush() }
+        translate(event)
+        packet?.flush()
+    }
+
+    private func translate(_ event: InputEvent) {
         switch event {
         case .pointerAbsolute(let nx, let ny):
             x = nx * Double(width); y = ny * Double(height); clamp(); sendPointer()

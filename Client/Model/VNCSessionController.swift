@@ -331,6 +331,11 @@ final class VNCSessionController: RemoteSession, @unchecked Sendable {
         translator?.handle(event)
     }
 
+    func click(_ button: MouseButton, at point: CGPoint?, modifiers: Modifiers) {
+        guard connected else { return }
+        translator?.click(button, at: point, modifiers: modifiers)
+    }
+
     func sendClipboard(_ text: String) {
         client?.sendClipboard(text)
     }
@@ -353,14 +358,14 @@ final class VNCSessionController: RemoteSession, @unchecked Sendable {
             let bytes = c.bytesReceived, updates = c.updatesReceived
             stats.mbps = Double(max(0, bytes - lastBytes)) * 8 / dt / 1_000_000
             stats.fps = Double(max(0, updates - lastUpdates)) / dt
-            stats.keyWriteMS = c.lastKeyWriteMS
-            stats.keyUpdateMS = c.lastKeyUpdateMS
+            stats.inputWriteMS = c.lastInputWriteMS
+            stats.inputUpdateMS = c.lastInputUpdateMS
             stats.lastTransferMS = updates > lastUpdates ? c.lastTransferMS : nil
             lastBytes = bytes
             lastUpdates = updates
         } else {
-            stats.keyWriteMS = nil
-            stats.keyUpdateMS = nil
+            stats.inputWriteMS = nil
+            stats.inputUpdateMS = nil
             stats.lastTransferMS = nil
             stats.mbps = 0
             stats.fps = 0

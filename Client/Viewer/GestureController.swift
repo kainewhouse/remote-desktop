@@ -10,6 +10,7 @@ protocol GestureTarget: AnyObject {
     var stickyModifiers: Modifiers { get }
     func consumeStickyModifiers()
     func send(_ event: InputEvent)
+    func click(_ button: MouseButton, count: Int, at normalized: CGPoint?)
     /// Normalized (0–1, clamped) position in the streamed display for a point in the gesture view.
     func normalizedPoint(for point: CGPoint) -> CGPoint
     /// Local cursor estimate updates.
@@ -136,11 +137,9 @@ final class GestureController: NSObject, UIGestureRecognizerDelegate {
 
     // MARK: Helpers
 
-    private func sendClick(_ button: MouseButton, count: Int) {
+    private func sendClick(_ button: MouseButton, count: Int, at point: CGPoint? = nil) {
         guard let t = target else { return }
-        let mods = t.stickyModifiers
-        t.send(.button(button, down: true, clickCount: count, modifiers: mods))
-        t.send(.button(button, down: false, clickCount: count, modifiers: mods))
+        t.click(button, count: count, at: point.map { t.normalizedPoint(for: $0) })
         t.consumeStickyModifiers()
     }
 
@@ -179,8 +178,7 @@ final class GestureController: NSObject, UIGestureRecognizerDelegate {
         guard g.state == .ended, let t = target, let view else { return }
         let p = g.location(in: view)
         let count = nextClickCount(at: p)
-        if t.inputMode == .touch { sendAbsolute(p) }
-        sendClick(.left, count: count)
+        sendClick(.left, count: count, at: t.inputMode == .touch ? p : nil)
     }
 
     @objc private func handlePan1(_ g: UIPanGestureRecognizer) {
@@ -250,8 +248,7 @@ final class GestureController: NSObject, UIGestureRecognizerDelegate {
             // Long-press = right click at the point.
             if g.state == .began {
                 haptic.impactOccurred()
-                sendAbsolute(loc)
-                sendClick(.right, count: 1)
+                sendClick(.right, count: 1, at: loc)
             }
         }
     }
