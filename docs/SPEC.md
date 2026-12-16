@@ -1,6 +1,6 @@
 # remote-desktop — Spec
 
-Personal replacement for DualMac (iPhone → Mac remote control).
+How the iPhone → Mac remote control works, and why it is built this way. See the [README](../README.md) for setup.
 
 ## Modes (updated 2026-12-10)
 1. **Screen Sharing mode (primary, no Mac app):** the iOS app speaks VNC/RFB to macOS's built-in Screen Sharing (port 5900, Bonjour `_rfb._tcp`) and signs in with your **Mac username + password**, using Apple's auth (RFB security type 30: DH + AES-128). This is how DualMac works. It works at the login window and with the lid closed (if the Mac is awake or can wake for network access), runs as your real user with all your permissions, and needs no TCC grants. Codecs: ZRLE/Hextile/CopyRect/Raw, plus the cursor pseudo-encoding.
@@ -15,7 +15,7 @@ Works on the same Wi‑Fi (Bonjour) and over Tailscale (100.x IP / MagicDNS name
 
 ## Why native (not a web app)
 - Host must be native regardless: ScreenCaptureKit + CGEvent injection need a signed Mac app with Screen Recording + Accessibility permission.
-- Client could be Safari/WebRTC, but native gives hardware H.264 decode with `AVSampleBufferDisplayLayer`, Bonjour, Keychain, real gesture recognizers, hardware-keyboard capture, and no browser chrome. You have a developer account, so native wins.
+- Client could be Safari/WebRTC, but native gives hardware H.264 decode with `AVSampleBufferDisplayLayer`, Bonjour, Keychain, real gesture recognizers, hardware-keyboard capture, and no browser chrome.
 
 ## Research summary (what good apps do)
 | Area | DualMac | Screens 5 | Jump (Fluid) | Moonlight/Sunshine | **Ours** |
@@ -84,18 +84,36 @@ Gestures/keyboard ──── input events ──────────▶ �
 - **InputEvent**: pointerAbsolute (normalized 0–1 within the streamed display), pointerRelative (points), button(down/up, clickCount, modifiers), scroll(dx, dy, phase), key(macKeyCode, down, modifiers), text(String).
 
 ### Host details
-- Non-sandboxed, `LSUIElement`, signed with Apple Development (team C9S74D58NN). The signature must stay stable so the TCC grants persist across rebuilds.
+- Non-sandboxed, `LSUIElement`, signed with Apple Development. The signature must stay stable so the TCC grants persist across rebuilds.
 - The secret and the hostID live in `~/Library/Application Support/RemoteDesktopHost/` with permissions 0600.
 - Cursor position = display origin (points) + normalized × display size. For relative moves the host keeps the position clamped to the display, and button-held moves become `*MouseDragged` events.
 - Address list: IPv4 addresses on non-loopback interfaces. The 100.64.0.0/10 range is tagged "tailscale".
 
 ### Client details
 - iOS 17+, SwiftUI shell with a UIKit viewer (`UIView` backed by `AVSampleBufferDisplayLayer`).
-- Info.plist: `NSLocalNetworkUsageDescription`, `NSBonjourServices = [_rdesktop._tcp]`.
+- Info.plist: `NSLocalNetworkUsageDescription`, `NSBonjourServices = [_rfb._tcp, _rdesktop._tcp]`.
 - Saved hosts are stored as JSON in UserDefaults, and the secrets are in the Keychain.
 
+## Screen Sharing latency
+
+Screen Sharing keeps one screen request in flight. The phone requests another capture after decoding the last rectangle, so taps and keystrokes sent during the transfer can reach the Mac before the next request. This can reduce the refresh rate on high-latency links. The phone still presents only complete updates. Checking the snapshot generation on the main thread is independent of the pixel-copy lock.
+
+### Large moving backgrounds
+
+An animated lock screen can change nearly every pixel across several displays. After two consecutive updates of at least 512 KiB that each take at least 120 ms to transfer and decode, the iPhone waits 250–750 ms before requesting the next capture. This gives the Mac time to handle input between large writes. The app sends input immediately. Motion or scrolling cancels the pause, and a click shortens it. Typing can extend the gap to a maximum of 1.2 seconds. A smaller or faster update ends the pause automatically.
+
+This works from byte counts and timing. It does not inspect the screen for a login prompt or change any Mac settings. Video and other large animations on a slow link can also refresh less frequently. It cannot interrupt a transfer that is already underway.
+
+### Input and statistics
+
+A tap sends the target coordinates, button press, release and any modifiers together. Drag events are sent as they happen. Keyboard input cancels remaining scroll momentum, and each soft key is sent immediately with its release.
+
+**Input send** measures the most recent click or key write through local network completion. **Next update** measures from the first pending input to the end of the next pixel update that began after it. Neither proves when macOS handled the input. Unrelated screen changes can affect the second number. The statistics store timings only.
+
+Run `cd Packages/RDKit && swift test -c release --filter ProgressiveRFBTests` to check partial decoding and input during a stalled update. The mock server withholds part of the screen until it receives both a click and a key ahead of the next screen request. Actual interaction latency requires a live phone-to-Mac session.
+
 ## Non-goals
-Windows/Linux hosts, App Store distribution, internet exposure without Tailscale, login-window control (macOS restricts capture and input there).
+Windows/Linux hosts, App Store distribution, internet exposure without Tailscale, login-window control in Fast mode (macOS restricts capture and input there; Screen Sharing mode handles it).
 
 ## Known limits
 - Lid closed with no external display means no screen to capture.

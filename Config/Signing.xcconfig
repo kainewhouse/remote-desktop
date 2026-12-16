@@ -1,0 +1,6 @@
+// Signing defaults. To build for your own devices, copy Local.example.xcconfig
+// to Local.xcconfig (gitignored) and fill in your values there.
+BUNDLE_ID_PREFIX = com.kainewhouse
+DEVELOPMENT_TEAM =
+
+#include? "Local.xcconfig"

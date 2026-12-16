@@ -173,7 +173,7 @@ struct SignInSheet: View {
         }
     }
 
-    /// MagicDNS short name derived from the Mac's Bonjour name ("Kai’s Laptop" → "kais-laptop").
+    /// MagicDNS short name derived from the Mac's Bonjour name ("Alex’s Laptop" → "alexs-laptop").
     private static func tailscaleGuess(for target: SignInTarget) -> String {
         let name: String
         switch target {

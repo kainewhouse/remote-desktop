@@ -3,7 +3,7 @@ import Security
 
 /// Host secrets live in the Keychain (generic password, account = hostID).
 enum Keychain {
-    static let service = "com.thinkoff.remotedesktop"
+    static let service = Bundle.main.bundleIdentifier ?? "remotedesktop"
 
     private static func baseQuery(_ account: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,

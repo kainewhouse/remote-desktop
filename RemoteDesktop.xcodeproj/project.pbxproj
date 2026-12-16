@@ -74,6 +74,7 @@
 		AA87BEC819DA9A378C66E551 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		AFF221BA7F61089B21B6608A /* HostServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostServer.swift; sourceTree = "<group>"; };
 		B62011FD8410531ADE93B884 /* FramebufferView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FramebufferView.swift; sourceTree = "<group>"; };
+		BB0161E01BC3C9C73D90671A /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
 		C047140A362AEAFB69EAD41B /* RemoteSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteSession.swift; sourceTree = "<group>"; };
 		C5845A113D1DF2E6F70245F4 /* ClientSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClientSession.swift; sourceTree = "<group>"; };
 		CA95F330426F6FFC63FEF72E /* HostApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostApp.swift; sourceTree = "<group>"; };
@@ -141,6 +142,14 @@
 			path = Client;
 			sourceTree = "<group>";
 		};
+		408A6E7F970B14DB24CA7351 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				BB0161E01BC3C9C73D90671A /* Signing.xcconfig */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
 		479E3E194733F4F2E293FE92 /* Views */ = {
 			isa = PBXGroup;
 			children = (
@@ -200,6 +209,7 @@
 			isa = PBXGroup;
 			children = (
 				3901BFF7660BFC24A6BA557C /* Client */,
+				408A6E7F970B14DB24CA7351 /* Config */,
 				4BA42B99A559E5C5DE34E6D4 /* Host */,
 				8D6A9535D28D0E9AFBBF8223 /* Packages */,
 				AB81A311737E4BE33B7F4B0E /* Products */,
@@ -278,11 +288,11 @@
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
 					0DA17FF875FDF906C33570F0 = {
-						DevelopmentTeam = C9S74D58NN;
+						DevelopmentTeam = "";
 						ProvisioningStyle = Automatic;
 					};
 					8AEC9BE5EC8C2764CAFB2BF4 = {
-						DevelopmentTeam = C9S74D58NN;
+						DevelopmentTeam = "";
 						ProvisioningStyle = Automatic;
 					};
 				};
@@ -374,6 +384,7 @@
 /* Begin XCBuildConfiguration section */
 		5612998D384C9FB10864E689 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = BB0161E01BC3C9C73D90671A /* Signing.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -409,7 +420,6 @@
 				COPY_PHASE_STRIP = NO;
 				CURRENT_PROJECT_VERSION = 6;
 				DEBUG_INFORMATION_FORMAT = dwarf;
-				DEVELOPMENT_TEAM = C9S74D58NN;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu11;
@@ -452,7 +462,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.thinkoff.remotedesktop.host;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(BUNDLE_ID_PREFIX).remotedesktop.host";
 				PRODUCT_NAME = RemoteDesktopHost;
 				SDKROOT = macosx;
 			};
@@ -460,6 +470,7 @@
 		};
 		A7103CF960D097B4BD357E5C /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = BB0161E01BC3C9C73D90671A /* Signing.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -495,7 +506,6 @@
 				COPY_PHASE_STRIP = NO;
 				CURRENT_PROJECT_VERSION = 6;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-				DEVELOPMENT_TEAM = C9S74D58NN;
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu11;
@@ -528,7 +538,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.thinkoff.remotedesktop;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(BUNDLE_ID_PREFIX).remotedesktop";
 				PRODUCT_NAME = RemoteDesktop;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -545,7 +555,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.thinkoff.remotedesktop;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(BUNDLE_ID_PREFIX).remotedesktop";
 				PRODUCT_NAME = RemoteDesktop;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -565,7 +575,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.thinkoff.remotedesktop.host;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(BUNDLE_ID_PREFIX).remotedesktop.host";
 				PRODUCT_NAME = RemoteDesktopHost;
 				SDKROOT = macosx;
 			};

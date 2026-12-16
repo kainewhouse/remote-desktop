@@ -1,3 +1,6 @@
+# Your team ID and bundle prefix
+Config/Local.xcconfig
+
 build/
 .build/
 DerivedData/

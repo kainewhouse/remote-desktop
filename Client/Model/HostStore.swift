@@ -176,7 +176,7 @@ final class HostStore: ObservableObject {
         set { UserDefaults.standard.set(newValue, forKey: lastUsernameKey) }
     }
 
-    /// "Kai’s Laptop" → "Kais-Laptop" (how macOS derives the Bonjour/.local host name).
+    /// "Alex’s Laptop" → "Alexs-Laptop" (how macOS derives the Bonjour/.local host name).
     static func sanitizedName(_ name: String) -> String {
         let apostrophes: Set<Character> = ["'", "’", "‘", "`", "ʼ"]
         var out = ""

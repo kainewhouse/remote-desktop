@@ -3,8 +3,8 @@
 Project generated with XcodeGen (`project.yml`). The shared code lives in the local Swift package `Packages/RDKit`.
 
 ## Phase 0 — Scaffolding
-- [ ] `project.yml`: targets `RemoteDesktopHost` (macOS 14, menu-bar app) and `RemoteDesktop` (iOS 17). Both link the RDKit package and use automatic signing with team C9S74D58NN.
-- [ ] Bundle IDs `com.thinkoff.remotedesktop` and `com.thinkoff.remotedesktop.host`.
+- [ ] `project.yml`: targets `RemoteDesktopHost` (macOS 14, menu-bar app) and `RemoteDesktop` (iOS 17). Both link the RDKit package and use automatic signing.
+- [ ] Bundle IDs `<prefix>.remotedesktop` and `<prefix>.remotedesktop.host`.
 - [ ] `Makefile`: `gen`, `test`, `host` (build + copy to /Applications + launch), `ios` (build + install to the paired iPhone via devicectl).
 
 ## Phase 1 — RDKit (shared core, unit-tested with `swift test`)

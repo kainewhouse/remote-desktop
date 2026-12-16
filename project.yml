@@ -1,13 +1,15 @@
 name: RemoteDesktop
 options:
-  bundleIdPrefix: com.thinkoff
   deploymentTarget:
     iOS: "17.0"
     macOS: "14.0"
   createIntermediateGroups: true
+# Team ID and bundle ID prefix live in Config/ (see Config/Local.example.xcconfig).
+configFiles:
+  Debug: Config/Signing.xcconfig
+  Release: Config/Signing.xcconfig
 settings:
   base:
-    DEVELOPMENT_TEAM: C9S74D58NN
     CODE_SIGN_STYLE: Automatic
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "0.1.0"
@@ -25,7 +27,7 @@ targets:
         product: RDKit
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.thinkoff.remotedesktop.host
+        PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID_PREFIX).remotedesktop.host
         PRODUCT_NAME: RemoteDesktopHost
         INFOPLIST_FILE: Host/Info.plist
         CODE_SIGN_ENTITLEMENTS: Host/Host.entitlements
@@ -41,7 +43,7 @@ targets:
         product: RDKit
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.thinkoff.remotedesktop
+        PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID_PREFIX).remotedesktop
         PRODUCT_NAME: RemoteDesktop
         INFOPLIST_FILE: Client/Info.plist
         TARGETED_DEVICE_FAMILY: "1,2"

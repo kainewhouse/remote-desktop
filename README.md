@@ -1,43 +1,87 @@
-# remote-desktop
+<img src="Client/Assets.xcassets/AppIcon.appiconset/icon-1024.png" width="96" alt="App icon: a blue screen outline with a white pointer">
 
-Control your Mac from your iPhone over Wi‑Fi or Tailscale. Personal replacement for DualMac.
+# Remote Desktop
 
-- `Host/`: the macOS menu-bar app (ScreenCaptureKit → H.264 → encrypted TCP, CGEvent input)
-- `Client/`: the iOS app "Desktop"
-- `Packages/RDKit/`: the shared protocol, plus `rdcli`, a test client
+Control your Mac from your iPhone, over Wi‑Fi or [Tailscale](https://tailscale.com). It's a native Swift app with no accounts, cloud service or subscription.
 
-See [docs/SPEC.md](docs/SPEC.md) and [docs/PLAN.md](docs/PLAN.md).
+There are two ways to connect:
+
+| | Screen Sharing (default) | Fast mode (optional) |
+|---|---|---|
+| On the Mac | Turn on Screen Sharing; nothing to install | Run the menu-bar host app from this repo |
+| Sign in with | Your Mac username and password | A one-time 6-digit pairing code |
+| Works at the lock screen | Yes | No |
+| Video | VNC (ZRLE, Hextile, CopyRect, Raw) | Hardware H.264 |
+| Encrypted | Login only | Everything |
+
+This is a personal project and isn't on the App Store, so you build and sign it yourself.
+
+## Controls
+
+| Gesture | Action |
+|---|---|
+| Tap | Click |
+| Long-press, then drag | Drag or select |
+| Two-finger tap | Right click |
+| Two-finger drag | Scroll |
+| Pinch | Zoom the view (two-finger double tap resets) |
+| Three-finger tap | Middle click |
+| Three-finger swipe | Mission Control and Spaces |
+
+One finger works as a trackpad or as direct touch. The on-screen keyboard adds a bar with modifiers, Esc, Tab, arrows and common shortcuts. Hardware keyboards work too.
 
 ## Build
-```sh
-make test     # RDKit unit + loopback tests
-make host     # build host → /Applications, launch
-make ios      # build, install & launch on the paired iPhone
+
+You need a Mac with macOS 14 or later, Xcode, [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`), and an iPhone on iOS 17 or later that's paired with Xcode.
+
+1. Copy `Config/Local.example.xcconfig` to `Config/Local.xcconfig`, then fill in your Apple team ID and a bundle ID prefix. Git ignores that file.
+2. Connect and unlock your iPhone, then run `make ios`.
+
+| Command | What it does |
+|---|---|
+| `make ios` | Build, install and launch on your iPhone |
+| `make host` | Build the Fast mode host, install it to `/Applications` and launch it |
+| `make test` | Run the unit and loopback tests |
+| `make ios-sim` | Build for the Simulator, without signing |
+| `make cli` | Build `rdcli`, a command-line test client |
+
+## Connect
+
+### Screen Sharing
+
+1. On the Mac, turn on **System Settings → General → Sharing → Screen Sharing**.
+2. In the app, tap your Mac under *Nearby*, or tap **+** and enter its address.
+3. Sign in with your Mac username and password. If you choose to remember the password, it's saved in the iPhone's Keychain.
+
+> [!IMPORTANT]
+> Screen Sharing mode encrypts your login, but not the screen or what you type. Use it over Tailscale or on a network you trust, and never expose port 5900 to the internet.
+
+### Fast mode
+
+1. Run `make host`. Grant **Screen Recording** and **Accessibility** from its menu-bar panel, then relaunch it.
+2. Click **Pair new device** on the Mac, then tap the Mac in the iPhone app and enter the code.
+
+After pairing, the app remembers the Mac's Tailscale address and tries it automatically.
+
+## If it feels slow
+
+- **Color:** under **Settings → Screen Sharing**, Automatic uses 16-bit color over Tailscale and cellular, and Reduced always does. Resolution stays the same.
+- **Animated lock screens:** these can redraw every pixel on every display. When large updates are slow to arrive, the app spaces out its screen requests to leave room for taps and keys. The picture refreshes less often while that happens.
+- **Show stats:** this displays the connection path, update rate and input timings.
+
+[The design notes](docs/SPEC.md#screen-sharing-latency) explain the latency work in detail.
+
+## Layout
+
+```
+Client/           iOS app (SwiftUI, with a UIKit viewer)
+Host/             macOS menu-bar host for Fast mode
+Packages/RDKit/   Shared Swift package: VNC client, Fast mode protocol, tests, rdcli
+Config/           Signing settings
+docs/SPEC.md      Design and protocol notes
+project.yml       XcodeGen recipe for RemoteDesktop.xcodeproj
 ```
 
-## Screen Sharing with your Mac login
+## License
 
-Enable Screen Sharing in macOS System Settings → General → Sharing. In Desktop on iPhone, select a nearby Mac or tap **+** and enter its Tailscale address. This mode uses TCP 5900 and needs no companion app. Use a trusted LAN or Tailscale. Keep port 5900 off the public internet.
-
-Under **Settings → Screen Sharing → Color**, Automatic requests 16-bit color (RGB565) on detected Tailscale or cellular paths and full color on other paths. Reduced uses less bandwidth at native resolution, with some color banding. Select Full and reconnect if you see color issues. The Fast mode quality setting only affects the optional companion app.
-
-To compare modes, enable **Show stats**, then scroll the same document on the same connection. Check the path, color depth, updates per second, and Mbps. “Last update” measures time from the update header through decoding its last rectangle. It excludes idle time, input transit and display time. Test cursor movement during scrolling as well as full-window changes.
-
-Screen Sharing keeps one screen request in flight. The phone requests another capture after decoding the last rectangle, so taps and keystrokes sent during the transfer can reach the Mac before the next request. This can reduce the refresh rate on high-latency links. The phone still presents only complete updates. Checking the snapshot generation on the main thread is independent of the pixel-copy lock.
-
-### Large moving backgrounds
-
-An animated lock screen can change nearly every pixel across several displays. After two consecutive updates of at least 512 KiB that each take at least 120 ms to transfer and decode, the iPhone waits 250–750 ms before requesting the next capture. This gives the Mac time to handle input between large writes. The app sends input immediately. Motion or scrolling cancels the pause, and a click shortens it. Typing can extend the gap to a maximum of 1.2 seconds. A smaller or faster update ends the pause automatically.
-
-This works from byte counts and timing. It does not inspect the screen for a login prompt or change any Mac settings. Video and other large animations on a slow link can also refresh less frequently. It cannot interrupt a transfer that is already underway.
-
-A tap sends the target coordinates, button press, release and any modifiers together. Drag events are sent as they happen. Keyboard input cancels remaining scroll momentum, and each soft key is sent immediately with its release.
-
-**Input send** measures the most recent click or key write through local network completion. **Next update** measures from the first pending input to the end of the next pixel update that began after it. Neither proves when macOS handled the input. Unrelated screen changes can affect the second number. The statistics store timings only.
-
-Run `cd Packages/RDKit && swift test -c release --filter ProgressiveRFBTests` to check partial decoding and input during a stalled update. The mock server withholds part of the screen until it receives both a click and a key ahead of the next screen request. Actual interaction latency requires a live phone-to-Mac session.
-
-## Optional Fast mode with the Mac host
-1. Launch the host. Grant **Screen Recording** and **Accessibility** from its menu-bar panel, then relaunch it.
-2. In the iPhone app, tap your Mac under *Nearby* and enter the code from **Pair new device**.
-3. For Tailscale: once paired, the app remembers the Mac's Tailscale IP and tries it automatically. You can also add a host by its MagicDNS name with **+**.
+[MIT](LICENSE)

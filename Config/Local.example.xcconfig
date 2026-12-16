@@ -1,0 +1,9 @@
+// Copy to Local.xcconfig, which stays out of git.
+// Keep these stable: changing them makes macOS ask for permissions again and
+// makes iOS install a separate app without your saved Macs.
+
+// Your 10-character team ID, from developer.apple.com/account or Xcode → Settings → Accounts.
+DEVELOPMENT_TEAM = ABCDE12345
+
+// Any reverse-DNS prefix you control.
+BUNDLE_ID_PREFIX = com.example
