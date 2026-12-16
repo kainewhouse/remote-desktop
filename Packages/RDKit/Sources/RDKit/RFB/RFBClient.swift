@@ -2,6 +2,7 @@ import Foundation
 import Network
 import CoreGraphics
 import CZlib
+import os
 
 /// RFB (VNC) client for macOS's built-in Screen Sharing, using Apple's account authentication (type 30).
 public final class RFBClient: @unchecked Sendable {
@@ -19,6 +20,8 @@ public final class RFBClient: @unchecked Sendable {
     public var onResize: ((Int, Int) -> Void)?
     /// Called after a complete FramebufferUpdate was applied.
     public var onUpdate: (() -> Void)?
+    /// Completed tiles are available while a large update is still in transit.
+    public var onProgress: (() -> Void)?
     public var onCursor: ((RemoteCursor) -> Void)?
     public var onClipboard: ((String) -> Void)?
     public var onClose: ((Error?) -> Void)?
@@ -29,14 +32,34 @@ public final class RFBClient: @unchecked Sendable {
     private var zlib = ZlibInflater()
     private var closed = false
     private var loopTask: Task<Void, Never>?
-    public private(set) var bytesReceived = 0
-    public private(set) var updatesReceived = 0
+    private struct Counters {
+        var bytes = 0
+        var updates = 0
+        var lastTransferMS = 0.0
+        var pendingKey: UInt64?
+        var lastKey: UInt64?
+        var lastWriteMS: Double?
+        var lastKeyUpdateMS: Double?
+    }
+    private let counters = OSAllocatedUnfairLock(initialState: Counters())
+    public var bytesReceived: Int { counters.withLock { $0.bytes } }
+    public var updatesReceived: Int { counters.withLock { $0.updates } }
+    /// Receipt of the update header through the last decoded rectangle, excluding idle time.
+    public var lastTransferMS: Double { counters.withLock { $0.lastTransferMS } }
+    /// Local network stack completion, not an acknowledgement from the Mac.
+    public var lastKeyWriteMS: Double? { counters.withLock { $0.lastWriteMS } }
+    /// First subsequent screen update, which can include unrelated screen changes.
+    public var lastKeyUpdateMS: Double? { counters.withLock { $0.lastKeyUpdateMS } }
     /// Rectangles received per encoding number (diagnostics).
     public private(set) var rectsByEncoding: [Int32: Int] = [:]
     /// Seconds spent inflating/decoding ZRLE rectangles (excludes waiting for the network).
     public private(set) var decodeSeconds: Double = 0
 
-    public init(connection: NWConnection) {
+    public let pixelFormat: RFBPixelFormat
+    private var lastProgress: UInt64 = 0
+
+    public init(connection: NWConnection, pixelFormat: RFBPixelFormat = .fullColor) {
+        self.pixelFormat = pixelFormat
         self.connection = connection
     }
 
@@ -44,7 +67,7 @@ public final class RFBClient: @unchecked Sendable {
 
     public func connect(username: String, password: String) async throws -> ServerInfo {
         try await startConnection()
-        reader = StreamReader(connection: connection) { [weak self] n in self?.bytesReceived += n }
+        reader = StreamReader(connection: connection) { [weak self] n in self?.counters.withLock { $0.bytes += n } }
 
         // Version
         let versionData = try await reader.bytes(12)
@@ -88,7 +111,7 @@ public final class RFBClient: @unchecked Sendable {
         let info = ServerInfo(name: name, width: w, height: h, version: version.trimmingCharacters(in: .whitespacesAndNewlines))
         serverInfo = info
 
-        sendPixelFormat()
+        send(pixelFormat.setPixelFormat)
         sendEncodings()
         requestUpdate(incremental: false)
 
@@ -99,15 +122,20 @@ public final class RFBClient: @unchecked Sendable {
     private func startConnection() async throws {
         if case .ready = connection.state { return }
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
-            var resumed = false
+            let pending = OSAllocatedUnfairLock<CheckedContinuation<Void, Error>?>(initialState: cont)
             connection.stateUpdateHandler = { st in
-                guard !resumed else { return }
+                let result: Result<Void, Error>
                 switch st {
-                case .ready: resumed = true; cont.resume()
-                case .failed(let e), .waiting(let e): resumed = true; cont.resume(throwing: e)
-                case .cancelled: resumed = true; cont.resume(throwing: RDError.closed)
-                default: break
+                case .ready: result = .success(())
+                case .failed(let e), .waiting(let e): result = .failure(e)
+                case .cancelled: result = .failure(RDError.closed)
+                default: return
                 }
+                let once = pending.withLock { value in
+                    defer { value = nil }
+                    return value
+                }
+                once?.resume(with: result)
             }
             if case .setup = connection.state { connection.start(queue: queue) }
         }
@@ -148,13 +176,27 @@ public final class RFBClient: @unchecked Sendable {
         connection.send(content: data, completion: .contentProcessed { _ in })
     }
 
-    private func sendPixelFormat() {
-        var d = Data([0, 0, 0, 0])
-        // bpp 32, depth 24, little-endian, true colour, max 255 each, shifts R16 G8 B0
-        d.append(contentsOf: [32, 24, 0, 1])
-        d.appendBE(UInt16(255)); d.appendBE(UInt16(255)); d.appendBE(UInt16(255))
-        d.append(contentsOf: [16, 8, 0, 0, 0, 0])
-        send(d)
+    /// Send a complete input event immediately, independently of framebuffer decoding.
+    /// Keep only timing information. No key values or text are stored for diagnostics.
+    public func sendInput(_ data: Data) {
+        guard data.first == 4 else {
+            counters.withLock { $0.lastKey = nil }
+            send(data)
+            return
+        }
+        let start = DispatchTime.now().uptimeNanoseconds
+        counters.withLock {
+            $0.lastKey = start
+            if $0.pendingKey == nil || start - ($0.pendingKey ?? start) > 2_000_000_000 {
+                $0.pendingKey = start
+                $0.lastKeyUpdateMS = nil
+            }
+        }
+        connection.send(content: data, completion: .contentProcessed { [weak self] error in
+            guard let self, error == nil else { return }
+            let elapsed = DispatchTime.now().uptimeNanoseconds - start
+            self.counters.withLock { $0.lastWriteMS = Double(elapsed) / 1_000_000 }
+        })
     }
 
     private func sendEncodings() {
@@ -236,8 +278,17 @@ public final class RFBClient: @unchecked Sendable {
     private func readFramebufferUpdate() async throws {
         _ = try await reader.bytes(1)
         let n = Int(try await reader.u16())
-        // Pipeline: ask for the next update right away so decoding overlaps the network.
-        requestUpdate(incremental: true)
+        // Pipeline scrolling immediately. During a typing burst, let keys get
+        // ahead of the next capture request instead of keeping the Mac busy
+        // encoding another screen while it is still sending the current one.
+        let start = DispatchTime.now().uptimeNanoseconds
+        let typing = counters.withLock { state in
+            guard let key = state.lastKey else { return false }
+            return key >= start || start - key < 450_000_000
+        }
+        if !typing { requestUpdate(incremental: true) }
+        var resized = false
+        var hasPixels = false
         var i = 0
         while i < n {
             i += 1
@@ -245,7 +296,10 @@ public final class RFBClient: @unchecked Sendable {
             let w = Int(try await reader.u16()), h = Int(try await reader.u16())
             let enc = Int32(bitPattern: try await reader.u32())
             rectsByEncoding[enc, default: 0] += 1
-            if enc >= 0 { maxRectExtent = (max(maxRectExtent.x, x + w), max(maxRectExtent.y, y + h)) }
+            if enc >= 0 {
+                hasPixels = true
+                maxRectExtent = (max(maxRectExtent.x, x + w), max(maxRectExtent.y, y + h))
+            }
             switch enc {
             case 0: try await decodeRaw(x: x, y: y, w: w, h: h)
             case 1:
@@ -257,26 +311,58 @@ public final class RFBClient: @unchecked Sendable {
                 framebuffer.resize(width: w, height: h)
                 serverInfo?.width = w; serverInfo?.height = h
                 queue.async { [weak self] in self?.onResize?(w, h) }
-                requestUpdate(incremental: false)
+                resized = true
             case -239: try await decodeCursor(hotX: x, hotY: y, w: w, h: h)
             case -224: i = n // LastRect
             default: throw RDError.malformed("unsupported encoding \(enc)")
             }
+            if i < n && enc >= 0 { progress() }
         }
-        updatesReceived += 1
+        let elapsed = DispatchTime.now().uptimeNanoseconds - start
+        if resized || typing { requestUpdate(incremental: !resized) }
+        counters.withLock { [hasPixels] in
+            $0.updates += 1
+            $0.lastTransferMS = Double(elapsed) / 1_000_000
+            if hasPixels, let key = $0.pendingKey, key <= start {
+                $0.lastKeyUpdateMS = Double(start + elapsed - key) / 1_000_000
+                $0.pendingKey = nil
+            }
+        }
         queue.async { [weak self] in self?.onUpdate?() }
     }
 
-    private func decodeRaw(x: Int, y: Int, w: Int, h: Int) async throws {
-        let data = try await reader.bytes(w * h * 4)
-        data.withUnsafeBytes { raw in
-            let px = raw.bindMemory(to: UInt32.self)
-            framebuffer.withLock { framebuffer.putLocked(x: x, y: y, w: w, h: h, src: px.baseAddress!) }
-        }
+    private func progress() {
+        guard onProgress != nil else { return }
+        let now = DispatchTime.now().uptimeNanoseconds
+        guard now - lastProgress >= 16_000_000 else { return }
+        lastProgress = now
+        queue.async { [weak self] in self?.onProgress?() }
     }
 
-    private func pixel(_ d: Data, _ i: Int) -> UInt32 {
-        UInt32(d[i]) | UInt32(d[i + 1]) << 8 | UInt32(d[i + 2]) << 16
+    private func decodeRaw(x: Int, y: Int, w: Int, h: Int) async throws {
+        guard w > 0, h > 0 else { return }
+        let stride = pixelFormat.pixelBytes
+        let rowsPerChunk = max(1, 65536 / (w * stride))
+        var row = 0
+        while row < h {
+            let rows = min(rowsPerChunk, h - row)
+            let data = try await reader.bytes(w * rows * stride)
+            data.withUnsafeBytes { raw in
+                func write(_ src: UnsafePointer<UInt32>) {
+                    framebuffer.withLock { framebuffer.putLocked(x: x, y: y + row, w: w, h: rows, src: src) }
+                }
+                if pixelFormat == .fullColor {
+                    write(raw.bindMemory(to: UInt32.self).baseAddress!)
+                } else {
+                    let src = raw.bindMemory(to: UInt8.self).baseAddress!
+                    var converted = [UInt32](repeating: 0, count: w * rows)
+                    for i in converted.indices { converted[i] = pixelFormat.color(src + i * stride) }
+                    converted.withUnsafeBufferPointer { write($0.baseAddress!) }
+                }
+            }
+            row += rows
+            if row < h { progress() }
+        }
     }
 
     private func decodeHextile(x: Int, y: Int, w: Int, h: Int) async throws {
@@ -291,17 +377,20 @@ public final class RFBClient: @unchecked Sendable {
                 if sub & 1 != 0 {
                     try await decodeRaw(x: tx, y: ty, w: tw, h: th)
                 } else {
-                    if sub & 2 != 0 { bg = try await reader.pixel32() }
-                    if sub & 4 != 0 { fg = try await reader.pixel32() }
+                    if sub & 2 != 0 { bg = try await reader.pixel(pixelFormat) }
+                    if sub & 4 != 0 { fg = try await reader.pixel(pixelFormat) }
                     var rects: [(Int, Int, Int, Int, UInt32)] = []
                     if sub & 8 != 0 {
                         let count = Int(try await reader.u8())
                         let colored = sub & 16 != 0
-                        let data = try await reader.bytes(count * (colored ? 6 : 2))
+                        let data = try await reader.bytes(count * (colored ? pixelFormat.pixelBytes + 2 : 2))
                         var p = data.startIndex
                         for _ in 0..<count {
                             var c = fg
-                            if colored { c = pixel(data, p); p += 4 }
+                            if colored {
+                                c = data.withUnsafeBytes { pixelFormat.color($0.bindMemory(to: UInt8.self).baseAddress! + p) }
+                                p += pixelFormat.pixelBytes
+                            }
                             let xy = Int(data[p]), wh = Int(data[p + 1]); p += 2
                             rects.append((tx + (xy >> 4), ty + (xy & 15), (wh >> 4) + 1, (wh & 15) + 1, c))
                         }
@@ -315,16 +404,25 @@ public final class RFBClient: @unchecked Sendable {
                 tx += 16
             }
             ty += 16
+            if ty < y + h { progress() }
         }
     }
 
     private func decodeZRLE(x: Int, y: Int, w: Int, h: Int) async throws {
         let len = Int(try await reader.u32())
-        let compressed = try await reader.bytes(len)
-        let t0 = CFAbsoluteTimeGetCurrent()
-        defer { decodeSeconds += CFAbsoluteTimeGetCurrent() - t0 }
-        let data = try zlib.inflate(compressed)
-        try ZRLEDecoder.decode(data, x: x, y: y, w: w, h: h, into: framebuffer)
+        let decoder = ZRLEDecoder(x: x, y: y, w: w, h: h, into: framebuffer, format: pixelFormat)
+        var remaining = len
+        while remaining > 0 {
+            // Start displaying even a single enormous rectangle before its final byte arrives.
+            let chunk = try await reader.chunk(upTo: min(remaining, 32 * 1024))
+            remaining -= chunk.count
+            let t0 = CFAbsoluteTimeGetCurrent()
+            let before = decoder.tilesDecoded
+            try zlib.inflate(chunk) { try decoder.append($0) }
+            decodeSeconds += CFAbsoluteTimeGetCurrent() - t0
+            if remaining > 0 && decoder.tilesDecoded > before { progress() }
+        }
+        try decoder.finish()
     }
 
     private func decodeCursor(hotX: Int, hotY: Int, w: Int, h: Int) async throws {
@@ -332,16 +430,16 @@ public final class RFBClient: @unchecked Sendable {
             queue.async { [weak self] in self?.onCursor?(RemoteCursor(image: nil, hotspotX: 0, hotspotY: 0, width: 0, height: 0)) }
             return
         }
-        let px = try await reader.bytes(w * h * 4)
+        let px = try await reader.bytes(w * h * pixelFormat.pixelBytes)
         let rowBytes = (w + 7) / 8
         let mask = try await reader.bytes(rowBytes * h)
         var rgba = [UInt32](repeating: 0, count: w * h)
         px.withUnsafeBytes { raw in
-            let src = raw.bindMemory(to: UInt32.self)
+            let src = raw.bindMemory(to: UInt8.self).baseAddress!
             for row in 0..<h {
                 for col in 0..<w {
                     let bit = mask[mask.startIndex + row * rowBytes + col / 8] & (0x80 >> UInt8(col % 8))
-                    rgba[row * w + col] = bit != 0 ? (0xFF00_0000 | (src[row * w + col] & 0x00FF_FFFF)) : 0
+                    rgba[row * w + col] = bit != 0 ? (0xFF00_0000 | pixelFormat.color(src + (row * w + col) * pixelFormat.pixelBytes)) : 0
                 }
             }
         }
@@ -359,50 +457,77 @@ public final class RFBClient: @unchecked Sendable {
 
 // MARK: - ZRLE
 
-enum ZRLEDecoder {
-    /// `data` is the inflated ZRLE payload for one rectangle (CPIXEL = 3 bytes, little-endian).
-    static func decode(_ bytes: Data, x: Int, y: Int, w: Int, h: Int, into fb: Framebuffer) throws {
-        try bytes.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
-            guard let base = raw.baseAddress?.assumingMemoryBound(to: UInt8.self) else {
-                if w > 0 && h > 0 { throw RDError.malformed("ZRLE empty") }
-                return
-            }
-            try decode(base, count: raw.count, x: x, y: y, w: w, h: h, into: fb)
+/// Keeps only the incomplete tail tile between inflater chunks. A tile is committed
+/// atomically, so presentation never sees half a palette or a partial run.
+final class ZRLEDecoder {
+    private let x, y, w, h: Int
+    private let fb: Framebuffer
+    private let format: RFBPixelFormat
+    private var tx, ty: Int
+    private var pending = Data()
+    private let tile = UnsafeMutablePointer<UInt32>.allocate(capacity: 64 * 64)
+    private var palette = [UInt32](repeating: 0, count: 128)
+    private(set) var tilesDecoded = 0
+
+    init(x: Int, y: Int, w: Int, h: Int, into fb: Framebuffer, format: RFBPixelFormat) {
+        self.x = x; self.y = y; self.w = w; self.h = h
+        self.tx = x; self.ty = y; self.fb = fb; self.format = format
+    }
+
+    deinit { tile.deallocate() }
+
+    static func decode(_ bytes: Data, x: Int, y: Int, w: Int, h: Int, into fb: Framebuffer,
+                       format: RFBPixelFormat = .fullColor) throws {
+        let decoder = ZRLEDecoder(x: x, y: y, w: w, h: h, into: fb, format: format)
+        try bytes.withUnsafeBytes { try decoder.append($0) }
+        try decoder.finish()
+    }
+
+    func append(_ bytes: UnsafeRawBufferPointer) throws {
+        guard !bytes.isEmpty else { return }
+        if pending.isEmpty {
+            let used = try consume(bytes)
+            if used < bytes.count { pending = Data(bytes[used...]) }
+        } else {
+            pending.append(contentsOf: bytes)
+            let used = try pending.withUnsafeBytes { try consume($0) }
+            pending = used == pending.count ? Data() : Data(pending.dropFirst(used))
         }
     }
 
-    private static func decode(_ d: UnsafePointer<UInt8>, count n: Int, x: Int, y: Int, w: Int, h: Int, into fb: Framebuffer) throws {
-        var p = 0
-        let truncated = RDError.malformed("ZRLE truncated")
-        @inline(__always) func cpixel(_ i: Int) -> UInt32 {
-            UInt32(d[i]) | UInt32(d[i + 1]) << 8 | UInt32(d[i + 2]) << 16
-        }
-        let tile = UnsafeMutablePointer<UInt32>.allocate(capacity: 64 * 64)
-        defer { tile.deallocate() }
-        var palette = [UInt32](repeating: 0, count: 128)
+    func finish() throws {
+        guard (ty >= y + h || w == 0) && pending.isEmpty else { throw RDError.malformed("ZRLE truncated") }
+    }
 
-        var ty = y
-        while ty < y + h {
-            let th = min(64, y + h - ty)
-            var tx = x
-            while tx < x + w {
-                let tw = min(64, x + w - tx)
+    private enum Partial: Error { case tile }
+
+    private func consume(_ bytes: UnsafeRawBufferPointer) throws -> Int {
+        let d = bytes.bindMemory(to: UInt8.self).baseAddress!
+        let n = bytes.count, stride = format.compactBytes
+        var p = 0
+        let truncated = Partial.tile
+        @inline(__always) func cpixel(_ i: Int) -> UInt32 { format.color(d + i) }
+        while p < n {
+            guard ty < y + h && w > 0 else { throw RDError.malformed("ZRLE trailing data") }
+            let start = p
+            let tw = min(64, x + w - tx), th = min(64, y + h - ty)
+            do {
                 let count = tw * th
                 guard p < n else { throw truncated }
                 let sub = Int(d[p]); p += 1
                 switch sub {
                 case 0:
-                    guard p + count * 3 <= n else { throw truncated }
-                    for i in 0..<count { tile[i] = cpixel(p + i * 3) }
-                    p += count * 3
+                    guard p + count * stride <= n else { throw truncated }
+                    for i in 0..<count { tile[i] = cpixel(p + i * stride) }
+                    p += count * stride
                 case 1:
-                    guard p + 3 <= n else { throw truncated }
+                    guard p + stride <= n else { throw truncated }
                     tile.update(repeating: cpixel(p), count: count)
-                    p += 3
+                    p += stride
                 case 2...16:
-                    guard p + sub * 3 <= n else { throw truncated }
-                    for i in 0..<sub { palette[i] = cpixel(p + i * 3) }
-                    p += sub * 3
+                    guard p + sub * stride <= n else { throw truncated }
+                    for i in 0..<sub { palette[i] = cpixel(p + i * stride) }
+                    p += sub * stride
                     let bits = sub == 2 ? 1 : (sub <= 4 ? 2 : 4)
                     let mask = UInt8((1 << bits) - 1)
                     let rowBytes = (tw * bits + 7) / 8
@@ -421,13 +546,14 @@ enum ZRLEDecoder {
                 case 128:
                     var i = 0
                     while i < count {
-                        guard p + 3 <= n else { throw truncated }
-                        let c = cpixel(p); p += 3
+                        guard p + stride <= n else { throw truncated }
+                        let c = cpixel(p); p += stride
                         var len = 1
                         while true {
                             guard p < n else { throw truncated }
                             let b = Int(d[p]); p += 1
                             len += b
+                            guard len <= count - i else { throw RDError.malformed("ZRLE run exceeds tile") }
                             if b != 255 { break }
                         }
                         let k = min(len, count - i)
@@ -436,9 +562,9 @@ enum ZRLEDecoder {
                     }
                 case 130...255:
                     let ps = sub - 128
-                    guard p + ps * 3 <= n else { throw truncated }
-                    for j in 0..<ps { palette[j] = cpixel(p + j * 3) }
-                    p += ps * 3
+                    guard p + ps * stride <= n else { throw truncated }
+                    for j in 0..<ps { palette[j] = cpixel(p + j * stride) }
+                    p += ps * stride
                     var i = 0
                     while i < count {
                         guard p < n else { throw truncated }
@@ -451,6 +577,7 @@ enum ZRLEDecoder {
                                 guard p < n else { throw truncated }
                                 let r = Int(d[p]); p += 1
                                 len += r
+                                guard len <= count - i else { throw RDError.malformed("ZRLE run exceeds tile") }
                                 if r != 255 { break }
                             }
                         }
@@ -461,11 +588,15 @@ enum ZRLEDecoder {
                 default:
                     throw RDError.malformed("ZRLE subencoding \(sub)")
                 }
-                fb.withLock { fb.putLocked(x: tx, y: ty, w: tw, h: th, src: tile) }
-                tx += 64
+            } catch Partial.tile {
+                return start
             }
-            ty += 64
+            fb.withLock { fb.putLocked(x: tx, y: ty, w: tw, h: th, src: tile) }
+            tilesDecoded += 1
+            tx += tw
+            if tx == x + w { tx = x; ty += th }
         }
+        return p
     }
 }
 
@@ -473,23 +604,24 @@ enum ZRLEDecoder {
 final class ZlibInflater {
     private var stream = z_stream()
     private var initialized = false
-    private var out = [UInt8](repeating: 0, count: 1 << 20)
+    private var out = [UInt8](repeating: 0, count: 128 * 1024)
 
     deinit { if initialized { inflateEnd(&stream) } }
 
-    func inflate(_ input: Data) throws -> Data {
+    func inflate(_ input: Data, consume: (UnsafeRawBufferPointer) throws -> Void) throws {
         if !initialized {
             guard inflateInit_(&stream, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size)) == Z_OK else {
                 throw RDError.malformed("zlib init")
             }
             initialized = true
         }
-        var result = Data()
         try input.withUnsafeBytes { (inBuf: UnsafeRawBufferPointer) in
             guard let base = inBuf.baseAddress else { return }
             stream.next_in = UnsafeMutablePointer(mutating: base.assumingMemoryBound(to: Bytef.self))
             stream.avail_in = uInt(inBuf.count)
+            defer { stream.next_in = nil; stream.next_out = nil }
             repeat {
+                let available = stream.avail_in
                 let produced: Int = try out.withUnsafeMutableBufferPointer { o in
                     stream.next_out = o.baseAddress
                     stream.avail_out = uInt(o.count)
@@ -499,12 +631,14 @@ final class ZlibInflater {
                     }
                     return o.count - Int(stream.avail_out)
                 }
-                result.append(contentsOf: out[0..<produced])
+                if produced > 0 {
+                    try out.withUnsafeBytes { try consume(UnsafeRawBufferPointer(rebasing: $0[..<produced])) }
+                } else if stream.avail_in != 0 && available == stream.avail_in {
+                    throw RDError.malformed("zlib made no progress")
+                }
                 if produced == 0 && stream.avail_in == 0 { break }
             } while stream.avail_in > 0 || stream.avail_out == 0
-            stream.next_in = nil
         }
-        return result
     }
 }
 
@@ -536,8 +670,19 @@ final class StreamReader {
                 }
             }
             onBytes(chunk.count)
-            buffer.append(chunk)
+            if buffer.isEmpty { buffer = chunk } else { buffer.append(chunk) }
         }
+    }
+
+    /// A compressed tile can cross packet boundaries. Consume available bytes
+    /// without waiting for a whole rectangle or making a copy of the input.
+    func chunk(upTo limit: Int) async throws -> Data {
+        // Avoid replaying an incomplete tile on each tiny TCP segment.
+        try await fill(min(8192, limit))
+        let n = min(buffer.count - pos, limit)
+        let start = buffer.startIndex + pos
+        pos += n
+        return buffer[start..<(start + n)]
     }
 
     func bytes(_ n: Int) async throws -> Data {
@@ -570,11 +715,10 @@ final class StreamReader {
         return UInt32(buffer[s]) << 24 | UInt32(buffer[s + 1]) << 16 | UInt32(buffer[s + 2]) << 8 | UInt32(buffer[s + 3])
     }
 
-    /// 32bpp little-endian pixel.
-    func pixel32() async throws -> UInt32 {
-        try await fill(4)
-        let s = buffer.startIndex + pos
-        pos += 4
-        return UInt32(buffer[s]) | UInt32(buffer[s + 1]) << 8 | UInt32(buffer[s + 2]) << 16
+    func pixel(_ format: RFBPixelFormat) async throws -> UInt32 {
+        try await fill(format.pixelBytes)
+        let v = buffer.withUnsafeBytes { format.color($0.bindMemory(to: UInt8.self).baseAddress! + pos) }
+        pos += format.pixelBytes
+        return v
     }
 }

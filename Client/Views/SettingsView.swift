@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(SettingsKey.screenSharingColor) private var screenSharingColor: ScreenSharingColor = .automatic
     @AppStorage(SettingsKey.quality) private var quality: QualityPreset = .balanced
     @AppStorage(SettingsKey.inputMode) private var inputMode: InputMode = .trackpad
     @AppStorage(SettingsKey.naturalScrolling) private var naturalScrolling = true
@@ -11,6 +12,18 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    Picker("Color", selection: $screenSharingColor) {
+                        ForEach(ScreenSharingColor.allCases) { choice in
+                            Text(choice.title).tag(choice)
+                        }
+                    }
+                } header: {
+                    Text("Screen Sharing")
+                } footer: {
+                    Text("Automatic uses reduced color on Tailscale and cellular to save bandwidth. Resolution stays the same. Choose Full if colors look wrong. Applies on the next connection.")
+                }
+
                 Section("Stream") {
                     Picker("Fast mode quality", selection: $quality) {
                         ForEach(QualityPreset.allCases) { q in

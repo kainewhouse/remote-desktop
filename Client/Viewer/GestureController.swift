@@ -130,6 +130,10 @@ final class GestureController: NSObject, UIGestureRecognizerDelegate {
     /// Any new touch stops scroll momentum.
     func touchesBegan() { stopMomentum() }
 
+    /// Keyboard touches happen outside the gesture surface. Don't keep sending
+    /// wheel events to the Mac over the top of the user's first keystrokes.
+    func keyboardActivity() { stopMomentum() }
+
     // MARK: Helpers
 
     private func sendClick(_ button: MouseButton, count: Int) {
@@ -280,7 +284,8 @@ final class GestureController: NSObject, UIGestureRecognizerDelegate {
             lastPan2Translation = tr
             if twoMode == .undecided, hypot(tr.x, tr.y) > 8 {
                 twoMode = .scroll
-                t.send(.scroll(dx: Double(d.x * sign * scrollGain), dy: Double(d.y * sign * scrollGain), phase: .began))
+                // Include the motion we held while distinguishing a pan from a pinch.
+                t.send(.scroll(dx: Double(tr.x * sign * scrollGain), dy: Double(tr.y * sign * scrollGain), phase: .began))
             } else if twoMode == .scroll {
                 t.send(.scroll(dx: Double(d.x * sign * scrollGain), dy: Double(d.y * sign * scrollGain), phase: .changed))
             }

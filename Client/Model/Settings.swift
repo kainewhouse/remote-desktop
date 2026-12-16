@@ -1,6 +1,27 @@
 import Foundation
 import RDKit
 
+enum ScreenSharingColor: String, CaseIterable, Identifiable {
+    case automatic, reduced, full
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .automatic: return "Automatic"
+        case .reduced: return "Reduced (16-bit)"
+        case .full: return "Full (24-bit)"
+        }
+    }
+
+    func format(remote: Bool) -> RFBPixelFormat {
+        switch self {
+        case .automatic: return remote ? .rgb565 : .fullColor
+        case .reduced: return .rgb565
+        case .full: return .fullColor
+        }
+    }
+}
+
 enum QualityPreset: String, CaseIterable, Identifiable {
     case low, balanced, high
 
@@ -41,6 +62,7 @@ enum InputMode: String, CaseIterable, Identifiable {
 
 /// Keys shared by `@AppStorage` (SwiftUI) and `AppSettings` (UIKit code).
 enum SettingsKey {
+    static let screenSharingColor = "screenSharingColor"
     static let quality = "quality"
     static let inputMode = "inputMode"
     static let naturalScrolling = "naturalScrolling"
@@ -51,6 +73,7 @@ enum SettingsKey {
 enum AppSettings {
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: [
+            SettingsKey.screenSharingColor: ScreenSharingColor.automatic.rawValue,
             SettingsKey.quality: QualityPreset.balanced.rawValue,
             SettingsKey.inputMode: InputMode.trackpad.rawValue,
             SettingsKey.naturalScrolling: true,
@@ -60,6 +83,10 @@ enum AppSettings {
     }
 
     private static var d: UserDefaults { .standard }
+
+    static var screenSharingColor: ScreenSharingColor {
+        ScreenSharingColor(rawValue: d.string(forKey: SettingsKey.screenSharingColor) ?? "") ?? .automatic
+    }
 
     static var quality: QualityPreset {
         get { QualityPreset(rawValue: d.string(forKey: SettingsKey.quality) ?? "") ?? .balanced }

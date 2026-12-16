@@ -19,7 +19,7 @@ final class VNCSessionController: RemoteSession, @unchecked Sendable {
     var onStats: ((SessionStats) -> Void)?
     /// New connection established: the framebuffer to draw from (main).
     var onFramebuffer: ((Framebuffer) -> Void)?
-    /// A complete framebuffer update was applied (client queue — keep it cheap).
+    /// Notify the viewer only at complete framebuffer update boundaries.
     var onFrameUpdate: (() -> Void)?
     /// Framebuffer size changed (main).
     var onGeometryChange: (() -> Void)?
@@ -32,6 +32,7 @@ final class VNCSessionController: RemoteSession, @unchecked Sendable {
     private var connector: Connector?
     private var client: RFBClient?
     private var connected = false
+    private var useFullColorFallback = false
     private var connectionGen = 0
     private var retries = 0
     private let backoff: [TimeInterval] = [1, 2, 4]
@@ -156,11 +157,15 @@ final class VNCSessionController: RemoteSession, @unchecked Sendable {
     }
 
     private func establish(_ nw: NWConnection, username: String, password: String, gen: Int) {
-        let client = RFBClient(connection: nw)
-        self.client = client
         let winner = nw.currentPath?.remoteEndpoint ?? nw.endpoint
         let viaBonjour = nw.endpoint.pathKind == "LAN (Bonjour)"
 
+        let remote = winner.pathKind == "Tailscale" || nw.endpoint.pathKind == "Tailscale"
+            || nw.currentPath?.usesInterfaceType(.cellular) == true
+        let format = useFullColorFallback ? .fullColor : AppSettings.screenSharingColor.format(remote: remote)
+        let client = RFBClient(connection: nw, pixelFormat: format)
+        self.client = client
+        // A partially drawn scroll shows rows from multiple scroll positions.
         client.onUpdate = { [weak self] in self?.onFrameUpdate?() }
         client.onResize = { [weak self] w, h in
             DispatchQueue.main.async {
@@ -181,6 +186,11 @@ final class VNCSessionController: RemoteSession, @unchecked Sendable {
         client.onClose = { [weak self] err in
             DispatchQueue.main.async {
                 guard let self, self.connectionGen == gen, self.connected else { return }
+                // Some servers accept the login but disconnect on a 16-bit request.
+                // Use the normal reconnect path, retaining full color for this session.
+                if self.client?.pixelFormat == .rgb565, self.client?.updatesReceived == 0 {
+                    self.useFullColorFallback = true
+                }
                 self.connected = false
                 self.client = nil
                 self.handleDrop(err ?? RDError.closed)
@@ -245,12 +255,12 @@ final class VNCSessionController: RemoteSession, @unchecked Sendable {
             t.width = width
             t.height = height
         } else {
-            translator = VNCInputTranslator(
-                width: width, height: height,
-                pointer: { [weak self] x, y, buttons in self?.client?.sendPointer(x: x, y: y, buttons: buttons) },
-                key: { [weak self] keysym, down in self?.client?.sendKey(keysym, down: down) })
+            translator = VNCInputTranslator(width: width, height: height) { [weak self] data in
+                self?.client?.sendInput(data)
+            }
         }
-        stats.resolution = "\(width)×\(height)"
+        let color = client?.pixelFormat == .rgb565 ? "16-bit" : "24-bit"
+        stats.resolution = "\(width)×\(height) · \(color)"
         onGeometryChange?()
     }
 
@@ -343,9 +353,15 @@ final class VNCSessionController: RemoteSession, @unchecked Sendable {
             let bytes = c.bytesReceived, updates = c.updatesReceived
             stats.mbps = Double(max(0, bytes - lastBytes)) * 8 / dt / 1_000_000
             stats.fps = Double(max(0, updates - lastUpdates)) / dt
+            stats.keyWriteMS = c.lastKeyWriteMS
+            stats.keyUpdateMS = c.lastKeyUpdateMS
+            stats.lastTransferMS = updates > lastUpdates ? c.lastTransferMS : nil
             lastBytes = bytes
             lastUpdates = updates
         } else {
+            stats.keyWriteMS = nil
+            stats.keyUpdateMS = nil
+            stats.lastTransferMS = nil
             stats.mbps = 0
             stats.fps = 0
         }

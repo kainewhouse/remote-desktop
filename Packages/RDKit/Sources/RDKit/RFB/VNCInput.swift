@@ -66,6 +66,35 @@ public enum Keysym {
     }()
 }
 
+/// Collect just one UIKit event, never successive keystrokes. An ordinary soft
+/// key becomes a single ordered write containing both press and release.
+private final class RFBInputPacket {
+    private var bytes = Data()
+    private let write: (Data) -> Void
+
+    init(write: @escaping (Data) -> Void) { self.write = write }
+
+    func pointer(x: Int, y: Int, buttons: UInt8) {
+        bytes.append(contentsOf: [5, buttons])
+        bytes.appendBE(UInt16(clamping: x))
+        bytes.appendBE(UInt16(clamping: y))
+        if bytes.count >= 4096 && buttons & 0x78 == 0 { flush() }
+    }
+
+    func key(_ keysym: UInt32, down: Bool) {
+        bytes.append(contentsOf: [4, down ? 1 : 0, 0, 0])
+        bytes.appendBE(keysym)
+        if !down && bytes.count >= 4096 { flush() }
+    }
+
+    func flush() {
+        guard !bytes.isEmpty else { return }
+        let payload = bytes
+        bytes = Data()
+        write(payload)
+    }
+}
+
 /// Translates the app's `InputEvent`s into RFB pointer/key messages.
 /// Pointer units for relative moves are framebuffer pixels.
 public final class VNCInputTranslator {
@@ -80,6 +109,13 @@ public final class VNCInputTranslator {
 
     private let pointer: (Int, Int, UInt8) -> Void
     private let key: (UInt32, Bool) -> Void
+    private var packet: RFBInputPacket?
+
+    public convenience init(width: Int, height: Int, write: @escaping (Data) -> Void) {
+        let packet = RFBInputPacket(write: write)
+        self.init(width: width, height: height, pointer: packet.pointer, key: packet.key)
+        self.packet = packet
+    }
 
     public init(width: Int, height: Int, pointer: @escaping (Int, Int, UInt8) -> Void, key: @escaping (UInt32, Bool) -> Void) {
         self.width = width; self.height = height
@@ -109,6 +145,7 @@ public final class VNCInputTranslator {
     }
 
     public func handle(_ event: InputEvent) {
+        defer { packet?.flush() }
         switch event {
         case .pointerAbsolute(let nx, let ny):
             x = nx * Double(width); y = ny * Double(height); clamp(); sendPointer()

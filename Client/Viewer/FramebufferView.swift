@@ -8,7 +8,11 @@ import RDKit
 final class FramebufferView: UIView {
     /// The framebuffer to draw from (swapped on reconnect).
     var framebuffer: Framebuffer? {
-        didSet { markDirty() }
+        didSet {
+            snapshotEpoch &+= 1
+            clearTiles()
+            markDirty()
+        }
     }
 
     /// Current view zoom, so the cursor can stay readable when the Mac screen is shrunk a lot.
@@ -33,6 +37,9 @@ final class FramebufferView: UIView {
     private let dirtyLock = NSLock()
     private var dirty = false
     private var displayLink: CADisplayLink?
+    private let snapshotQueue = DispatchQueue(label: "rd.framebuffer.snapshot", qos: .userInteractive)
+    private var snapshotInFlight = false // main thread
+    private var snapshotEpoch = 0 // main thread
 
     /// Smallest on-screen cursor height (points, at the current zoom).
     private let minCursorPoints: CGFloat = 22
@@ -68,6 +75,13 @@ final class FramebufferView: UIView {
 
     /// Clears the picture (e.g. after reconnect, before the first update).
     func reset() {
+        snapshotEpoch &+= 1
+        framebuffer?.markAllDirty()
+        markDirty()
+        clearTiles()
+    }
+
+    private func clearTiles() {
         tilesLayer.sublayers?.forEach { $0.removeFromSuperlayer() }
         tileLayers.removeAll()
         tileGeneration = -1
@@ -93,15 +107,37 @@ final class FramebufferView: UIView {
     }
 
     fileprivate func step() {
+        guard !snapshotInFlight, let fb = framebuffer else { return }
         dirtyLock.lock()
         let needs = dirty
         dirty = false
         dirtyLock.unlock()
-        guard needs, let fb = framebuffer, let update = fb.takeDirtyTiles() else { return }
+        guard needs else { return }
+        snapshotInFlight = true
+        let epoch = snapshotEpoch
+        snapshotQueue.async { [weak self, fb] in
+            let update = fb.takeDirtyTiles()
+            DispatchQueue.main.async { [weak self, fb] in
+                guard let self else { return }
+                self.snapshotInFlight = false
+                if self.snapshotEpoch == epoch, self.framebuffer === fb,
+                   let update, fb.isCurrentGeneration(update.generation) {
+                    self.apply(update)
+                } else if update != nil, self.framebuffer === fb {
+                    fb.markAllDirty()
+                    self.markDirty()
+                }
+                // Coalesce bursts to the next display tick so gesture handling
+                // can run even if remote updates keep arriving.
+            }
+        }
+    }
+
+    private func apply(_ update: Framebuffer.DirtyTiles) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         if update.generation != tileGeneration {
-            reset()
+            clearTiles()
             tileGeneration = update.generation
             tileFBSize = CGSize(width: update.width, height: update.height)
             tilesLayer.bounds = CGRect(origin: .zero, size: tileFBSize)

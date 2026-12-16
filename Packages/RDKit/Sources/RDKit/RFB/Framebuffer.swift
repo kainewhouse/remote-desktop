@@ -104,11 +104,12 @@ public final class Framebuffer: @unchecked Sendable {
     /// Copies out every tile changed since the last call and clears the dirty marks.
     /// Returns nil when nothing changed.
     public func takeDirtyTiles() -> DirtyTiles? {
-        lock.lock(); defer { lock.unlock() }
-        guard anyDirty, let p = pixels, width > 0, height > 0 else { return nil }
+        lock.lock()
+        guard anyDirty, let p = pixels, width > 0, height > 0 else { lock.unlock(); return nil }
         anyDirty = false
         let ts = Self.tileSize
-        var out: [Tile] = []
+        let snapshotGeneration = generation, snapshotWidth = width, snapshotHeight = height
+        var copies: [(Int, Int, Int, Int, Int, Int, Data)] = []
         for ty in 0..<tilesY {
             for tx in 0..<tilesX where dirty[ty * tilesX + tx] {
                 dirty[ty * tilesX + tx] = false
@@ -119,12 +120,26 @@ public final class Framebuffer: @unchecked Sendable {
                     let dst = raw.bindMemory(to: UInt32.self).baseAddress!
                     for row in 0..<h { (dst + row * w).update(from: p + (y0 + row) * width + x0, count: w) }
                 }
-                if let img = Self.image(data: data, width: w, height: h) {
-                    out.append(Tile(column: tx, row: ty, rect: CGRect(x: x0, y: y0, width: w, height: h), image: img))
-                }
+                copies.append((tx, ty, x0, y0, w, h, data))
             }
         }
-        return DirtyTiles(generation: generation, width: width, height: height, tiles: out)
+        lock.unlock()
+        let out = copies.compactMap { tx, ty, x, y, w, h, data -> Tile? in
+            guard let image = Self.image(data: data, width: w, height: h) else { return nil }
+            return Tile(column: tx, row: ty, rect: CGRect(x: x, y: y, width: w, height: h), image: image)
+        }
+        return DirtyTiles(generation: snapshotGeneration, width: snapshotWidth, height: snapshotHeight, tiles: out)
+    }
+
+    public func isCurrentGeneration(_ value: Int) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return generation == value
+    }
+
+    public func markAllDirty() {
+        lock.lock(); defer { lock.unlock() }
+        dirty = [Bool](repeating: true, count: tilesX * tilesY)
+        anyDirty = !dirty.isEmpty
     }
 
     /// Snapshot of the whole framebuffer as a CGImage (copies the pixels).

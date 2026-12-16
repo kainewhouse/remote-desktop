@@ -402,7 +402,15 @@ final class ViewerViewController: UIViewController {
         if fastSession != nil {
             text += "RTT \(s.rttMs.map { String(format: "%.0f ms", $0) } ?? "–")\n"
         } else {
-            text += "Screen Sharing\n"
+            if let write = s.keyWriteMS {
+                let update = s.keyUpdateMS.map { String(format: "%.0f ms", $0) } ?? "–"
+                text += String(format: "Key send %.0f ms", write) + " · Next update " + update + "\n"
+            }
+            if let ms = s.lastTransferMS {
+                text += String(format: "Last update %.0f ms\n", ms)
+            } else {
+                text += "Screen Sharing\n"
+            }
         }
         statsLabel.text = text + "\(s.resolution)\n\(s.path)"
     }
@@ -663,8 +671,17 @@ extension ViewerViewController: GestureTarget {
     func consumeStickyModifiers() { modifierState.consume() }
 
     func send(_ event: InputEvent) {
+        switch event {
+        case .key, .keyTap, .text: gestures.keyboardActivity()
+        default: break
+        }
         session.send(event)
-        if vncSession != nil { syncRemoteCursor() }
+        if vncSession != nil {
+            switch event {
+            case .pointerAbsolute, .pointerRelative: syncRemoteCursor()
+            default: break
+            }
+        }
     }
 
     func normalizedPoint(for point: CGPoint) -> CGPoint {
